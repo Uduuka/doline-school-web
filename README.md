@@ -22,8 +22,8 @@ at a copy of that folder which has it).
 
 ## Where it runs
 
-https://school.dolinesystems.com, the Vercel project `doline-school-web`. A push to GitHub does not deploy it:
-`vercel deploy --prod` from this folder puts the current files online, so run `npm test` first.
+https://school.dolinesystems.com, the Vercel project `doline-school-web`. Merging into `main` on
+GitHub puts it online by itself, so run `npm test` before merging. See CONTRIBUTING.md for the branches.
 
 ## How it is made
 
