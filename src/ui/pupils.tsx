@@ -114,7 +114,7 @@ function PupilPage({ s }: { s: Student }) {
 }
 
 const Facts = ({ rows }: { rows: [string, string][] }) => (
-  <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-2">{rows.map(([label, value]) => (
+  <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-2 xl:grid-cols-[9rem_1fr_9rem_1fr]">{rows.map(([label, value]) => (
     <div key={label} className="contents"><dt className="text-sm text-muted">{label}</dt><dd className="min-w-0 break-words whitespace-pre-line">{value}</dd></div>
   ))}</dl>
 );

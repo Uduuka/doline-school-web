@@ -88,7 +88,7 @@ export const Problem = ({ children }: { children: ReactNode }) => (children ? <p
 
 export function Page({ title, back, actions, children }: { title: string; back?: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4 pb-28 md:p-8">
+    <main className="flex w-full flex-col gap-4 p-4 pb-28 md:p-8">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {back !== undefined && <a href={`#/${back}`} className="rounded-full px-2 py-1 text-sm font-semibold text-primary hover:bg-primary-soft">&larr; Back</a>}
         <h1 className="min-w-0 flex-1 text-2xl font-semibold break-words">{title}</h1>
