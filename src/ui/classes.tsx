@@ -1,11 +1,14 @@
 "use client";
 import { useCallback, useState } from "react";
 import { ATTENDANCE, canEnterMarks, canSeeReports, canTakeRegister, classLabel, sectionOf, termLabel } from "@/lib/domain";
+import { drawReportCard } from "@/lib/pdf";
 import { newId, UserError, type ReportRow } from "@/lib/school";
+import { classResults, markSheet, registerList } from "@/lib/tables";
 import type { Assessment, AttendanceStatus, SchoolClass, Student, Subject } from "@/lib/types";
 import { Button, Chip, Dialog, Empty, Field, Form, mayLeave, Muted, optionsOf, Page, Pick, Problem, Rows, Toggle, Two, useAct, useSay, useStore, useUnsaved } from "./kit";
 import { PrintView, ReportCard } from "./print";
 import { fullName } from "./pupils";
+import { ShareButton } from "./share";
 
 const classOptions = (classes: SchoolClass[]) => classes.map((c): [string, string] => [c.id, classLabel(c)]);
 
@@ -32,11 +35,15 @@ function Register({ c, date, picks }: { c: SchoolClass; date: string; picks: Rea
   const statusOf = (id: string) => changes[id] ?? before.get(id) ?? "PRESENT";
   useUnsaved(changed);
   return (
-    <Page title="Register" actions={<Button disabled={!pupils.length || busy} onClick={() => act(async () => {
+    <Page title="Register" actions={<>
+      {/* Only what has been saved is shared. */}
+      <ShareButton disabled={!saved.length || changed} table={() => registerList(c, date, pupils, before)} />
+      <Button disabled={!pupils.length || busy} onClick={() => act(async () => {
       await store.saveRegister(c.id, date, Object.fromEntries(pupils.map((s) => [s.id, statusOf(s.id)])));
       setChanges({});
       say(`Register saved for ${classLabel(c)}`);
-    })}>{busy ? "Please wait..." : "Save register"}</Button>}>
+    })}>{busy ? "Please wait..." : "Save register"}</Button>
+    </>}>
       {picks}
       <Problem>{error}</Problem>
       <Muted>{changed ? "You have unsaved changes." : !saved.length ? "Not taken yet. Everyone is shown as present until you save."
@@ -98,7 +105,10 @@ function MarkSheet({ c, subject, assessment, top }: { c: SchoolClass; subject: S
     say("Marks saved");
   });
   return (
-    <Page title="Marks" actions={<Button disabled={!changed || assessment.locked || busy} onClick={save}>{busy ? "Please wait..." : "Save marks"}</Button>}>
+    <Page title="Marks" actions={<>
+      <ShareButton disabled={!pupils.length || changed} table={() => markSheet(c, subject, assessment, store.term, pupils, (s) => (scoreOf(s) === "" ? null : +scoreOf(s)))} />
+      <Button disabled={!changed || assessment.locked || busy} onClick={save}>{busy ? "Please wait..." : "Save marks"}</Button>
+    </>}>
       {top}
       <Problem>{error}</Problem>
       <Muted>{assessment.locked ? `${assessment.name} is locked, so marks cannot be changed.` : changed ? "You have unsaved marks."
@@ -154,7 +164,10 @@ export function ReportsScreen() {
   const nextTerm = store.terms.filter((t) => t.startDate > term.endDate).at(-1);
   const toPrint = r.rows.filter((row) => printing === "all" || row.student.id === printing);
   return (
-    <Page title="Reports" actions={r.rows.length > 0 && <Button onClick={() => setPrinting("all")}>Print all</Button>}>
+    <Page title="Reports" actions={r.rows.length > 0 && <>
+      <ShareButton table={() => classResults(store.school, r)} />
+      <Button onClick={() => setPrinting("all")}>Print all</Button>
+    </>}>
       <Two>
         <Pick label="Class" value={c.id} options={classOptions(classes)} change={setChosen} />
         <Pick label="Term" value={term.id} options={store.terms.map((t) => [t.id, termLabel(t)])} change={setTermId} />
@@ -177,7 +190,8 @@ export function ReportsScreen() {
       })}</Rows>}
       {commenting && <CommentDialog row={commenting} classId={c.id} close={() => setCommenting(null)} />}
       {printing && toPrint.length > 0 && (
-        <PrintView name={`${toPrint.length === 1 ? fullName(toPrint[0].student) : r.className} report, ${termLabel(term)}`} close={stop}>
+        <PrintView name={`${toPrint.length === 1 ? fullName(toPrint[0].student) : r.className} report, ${termLabel(term)}`} close={stop}
+          draw={(pages) => toPrint.forEach((row) => drawReportCard(pages, store.school, r, row, nextTerm, store.today()))}>
           {toPrint.map((row) => <ReportCard key={row.student.id} school={store.school} report={r} row={row} nextTerm={nextTerm} today={store.today()} />)}
         </PrintView>
       )}

@@ -3,8 +3,10 @@ import { useState } from "react";
 import { ATTENDANCE, classLabel, GENDER, prettyDate, RESIDENCE, STATUS, termLabel } from "@/lib/domain";
 import { newId } from "@/lib/school";
 import type { AttendanceStatus, Residence, Student, StudentStatus } from "@/lib/types";
+import { pupilList } from "@/lib/tables";
 import { FeesSection } from "./fees";
 import { Button, Empty, Field, Form, go, goSaved, Muted, optionsOf, Page, Pick, rowLink, Rows, Section, Toggle, Two, useSay, useStore, useUnsaved } from "./kit";
+import { ShareButton } from "./share";
 
 export const fullName = (s: Student) => `${s.lastName} ${s.firstName}`;
 export function matches(s: Student, search: string) {
@@ -28,7 +30,11 @@ function PupilList() {
   const [search, setSearch] = useState(""), [classId, setClassId] = useState(""), [status, setStatus] = useState<StudentStatus>("ACTIVE");
   const shown = store.students.filter((s) => s.status === status && (!classId || s.classId === classId) && matches(s, search));
   return (
-    <Page title="Pupils" actions={store.can("MANAGE_STUDENTS") && <Button onClick={() => go("pupils/new")}>Register pupil</Button>}>
+    <Page title="Pupils" actions={<>
+      <ShareButton disabled={!shown.length} table={() => pupilList(shown, store.className,
+        [classId ? store.className(classId) : "All classes", STATUS[status], search.trim() && `matching "${search.trim()}"`].filter(Boolean).join(", "))} />
+      {store.can("MANAGE_STUDENTS") && <Button onClick={() => go("pupils/new")}>Register pupil</Button>}
+    </>}>
       <Field label="Search by name or admission number" value={search} change={setSearch} />
       <Two>
         <Pick label="Class" value={classId} change={setClassId} options={[["", "All classes"], ...store.classes.map((c): [string, string] => [c.id, classLabel(c)])]} />

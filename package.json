@@ -7,11 +7,12 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/domain.test.ts tests/school.test.ts",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/domain.test.ts tests/school.test.ts tests/share.test.ts",
     "mock": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/mock-cloud.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.4",
+    "jspdf": "^4.2.1",
     "next": "^16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
@@ -24,5 +25,7 @@
     "tailwindcss": "^4.1.7",
     "typescript": "^5.8.3"
   },
-  "engines": { "node": ">=22.18" }
+  "engines": {
+    "node": ">=22.18"
+  }
 }
