@@ -4,24 +4,27 @@ import { createPortal } from "react-dom";
 import { METHODS, prettyDate, ranked, termLabel, ugx } from "@/lib/domain";
 import type { ClassReport, ReportRow } from "@/lib/school";
 import type { Payment, School, Student, Term } from "@/lib/types";
+import type { Draw } from "@/lib/pdf";
 import { Button, LockedContext } from "./kit";
+import { SharePdf } from "./share";
 
-/** Shows pages as they will print. The browser's own print window also saves them as a PDF. */
-export function PrintView({ name, close, children }: { name: string; close: () => void; children: ReactNode }) {
+/** Shows pages as they will print. `draw` makes the same pages as a PDF file to share. */
+export function PrintView({ name, close, draw, children }: { name: string; close: () => void; draw: Draw; children: ReactNode }) {
   const locked = useContext(LockedContext);
   useEffect(() => {
     const before = document.title;
     // Browsers offer the page's title as the PDF's file name.
     document.title = name;
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) close(); };
     addEventListener("keydown", key);
     return () => { document.title = before; removeEventListener("keydown", key); };
   }, [name, close]);
   return !locked && createPortal(
     <div className="print-root fixed inset-0 z-50 overflow-auto bg-[#dfe3e8]" role="dialog" aria-modal="true" aria-label={name}>
-      <div className="no-print sticky top-0 z-10 flex items-center justify-end gap-2 border-b border-line bg-white p-3">
+      <div className="no-print sticky top-0 z-10 flex flex-wrap items-center justify-end gap-2 border-b border-line bg-white p-3">
         <Button look="text" onClick={close}>Close</Button>
-        <Button autoFocus onClick={() => window.print()}>Print or save as PDF</Button>
+        <SharePdf name={name} draw={draw} />
+        <Button autoFocus onClick={() => window.print()}>Print</Button>
       </div>
       {children}
     </div>, document.body);

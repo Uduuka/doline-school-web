@@ -39,6 +39,9 @@ GitHub puts it online by itself, so run `npm test` before merging. See CONTRIBUT
 After changing a row, run `node tests/web-rows.ts ../doline-school/composeApp/src/desktopTest/resources/web-rows.json`,
 then the apps' `WebRowsTest`, which checks that the apps can read what the web writes.
 
+Shared files are made in the browser: `src/lib/tables.ts` (the lists), `excel.ts` and `pdf.ts` (with jsPDF and the Roboto
+fonts in `public/fonts`, both fetched only when a PDF is made). They repeat the apps' `print/` folder: change both together.
+
 ## Privacy
 
 - Pupils' records stay in memory and go when the tab closes. The browser stores only the sign-in, a
