@@ -2,10 +2,13 @@
 import { useCallback, useState } from "react";
 import { classLabel, grouped, METHODS, parseAmount, prettyDate, RESIDENCE, termLabel, ugx } from "@/lib/domain";
 import { newId, UserError } from "@/lib/school";
+import { drawReceipt } from "@/lib/pdf";
+import { feeBalances, feeStatement } from "@/lib/tables";
 import type { Payment, PaymentMethod, Residence, Student } from "@/lib/types";
 import { Button, Dialog, Empty, Field, Form, go, Muted, optionsOf, Page, Pick, Problem, rowLink, Rows, Section, Toggle, Two, useAct, useSay, useStore } from "./kit";
 import { PrintView, Receipt } from "./print";
 import { fullName, matches } from "./pupils";
+import { ShareButton } from "./share";
 
 export function FeesScreen({ path: [id] }: { path: string[] }) {
   const store = useStore(), student = id ? store.get("Student", id) : undefined;
@@ -23,7 +26,11 @@ function FeesList() {
     return (s.status === "ACTIVE" || d !== 0) && (!classId || s.classId === classId) && (!owing || d > 0) && matches(s, search);
   });
   return (
-    <Page title="Fees" actions={<Button look="outline" onClick={() => go("fees/term")}>Term fees</Button>}>
+    <Page title="Fees" actions={<>
+      <ShareButton disabled={!shown.length} table={() => feeBalances(shown, store.className, store.all("Charge"), store.all("Payment"),
+        [classId ? store.className(classId) : "All classes", owing && "owing only", search.trim() && `matching "${search.trim()}"`].filter(Boolean).join(", "), store.today())} />
+      <Button look="outline" onClick={() => go("fees/term")}>Term fees</Button>
+    </>}>
       <Field label="Search by name or admission number" value={search} change={setSearch} />
       <div className="grid items-end gap-3 sm:grid-cols-2">
         <Pick label="Class" value={classId} change={setClassId} options={[["", "All classes"], ...store.classes.map((c): [string, string] => [c.id, classLabel(c)])]} />
@@ -109,7 +116,8 @@ export function FeesSection({ s }: { s: Student }) {
   const due = store.balances().get(s.id) ?? 0, printing = payments.find((p) => p.id === receipt);
   const term = (id: string) => { const t = store.get("Term", id); return t ? termLabel(t) : ""; };
   return (
-    <Section title="Fees">
+    <Section title="Fees" action={<ShareButton disabled={!charges.length && !payments.length}
+      table={() => feeStatement(s, store.className(s.classId), charges, payments, term, store.today())} />}>
       <p className="text-xl font-semibold">{due < 0 ? `In credit: ${ugx(-due)}` : `Balance: ${ugx(due)}`}</p>
       <div className="flex flex-wrap gap-2">
         {store.can("RECORD_PAYMENTS") && <Button onClick={() => setOpen("pay")}>Record payment</Button>}
@@ -133,7 +141,8 @@ export function FeesSection({ s }: { s: Student }) {
       {open === "discount" && <DiscountDialog s={s} close={close} />}
       {open && typeof open === "object" && <VoidDialog p={open} close={close} />}
       {printing && (
-        <PrintView name={`Receipt ${printing.receiptNo}`} close={stop}>
+        <PrintView name={`Receipt ${printing.receiptNo}`} close={stop}
+          draw={(c) => drawReceipt(c, store.school, s, store.className(s.classId), store.get("Term", printing.termId), printing, due, store.today())}>
           <Receipt school={store.school} student={s} className={store.className(s.classId)} term={store.get("Term", printing.termId)} payment={printing} due={due} today={store.today()} />
         </PrintView>
       )}
