@@ -1,6 +1,7 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { byFee, unbilled } from "../src/lib/fees.ts";
 import { SchoolStore, UserError, newId } from "../src/lib/school.ts";
 import type { Role, Student } from "../src/lib/types.ts";
 import { hashPin } from "../src/lib/pin.ts";
@@ -124,20 +125,96 @@ test("fees: billed once, discounted, voided", async () => {
   const { s, again } = await office(), o = await again();
   const p = await s.saveStudent(draft(s, "Okello"), true);
   await s.saveStudent(draft(s, "Baby", "BABY"), true);
-  await refuses(s.billTerm(s.term), /Add the term's fees/);
-  await s.addFeeItem(newId(), s.term.id, "Tuition", 350_000, null, null);
-  await s.addFeeItem(newId(), s.term.id, "Exams", 20_000, classOf(s, "P5").id, null);
+  await s.addFee(newId(), s.term.id, "Tuition", 350_000, [], null);
+  await s.addFee(newId(), s.term.id, "Exams", 20_000, [classOf(s, "P5").id], null);
   await o.refresh();
-  assert.equal(await s.billTerm(s.term), 3);
-  assert.equal(await o.billTerm(o.term), 0);
+  assert.equal(s.all("Charge").length, 3);
+  await o.refresh();
+  assert.equal(await o.settleFees(), 0);
   await s.giveDiscount(newId(), p, s.term.id, 50_000, "Sibling");
   const { payment } = await s.recordPayment(newId(), p, s.term.id, 100_000, "CASH", "", "", s.today());
   assert.equal(s.balances().get(p.id), 220_000);
   await s.voidPayment(payment, "Wrong pupil");
   assert.equal(s.balances().get(p.id), 320_000);
   await refuses(s.voidPayment(payment, "Again"), /only be voided|changed this/);
-  await refuses(s.deleteFeeItem(s.all("FeeItem")[0]), /have been billed/);
   await refuses(s.recordPayment(newId(), p, s.term.id, 1, "MTN", "", "", s.today()), /reference/);
+});
+
+test("balances follow the fees structure", async () => {
+  const { s, again } = await office(), t = s.term.id;
+  const day = await s.saveStudent(draft(s, "Okello"), true);
+  const boarder = await s.saveStudent({ ...draft(s, "Auma", "P7"), residence: "BOARDING" }, true);
+  const due = (p: Student, by = s) => by.balances().get(p.id) ?? 0, fee = (name: string) => s.all("FeeItem").find((f) => f.name === name)!;
+  await s.addFee(newId(), t, "Tuition", 300_000, [], null);
+  await s.addFee(newId(), t, "Boarding", 250_000, [], "BOARDING");
+  await s.addFee(newId(), t, "Exams", 40_000, [classOf(s, "P6").id, classOf(s, "P7").id], null);
+  assert.equal(s.all("FeeItem").length, 4);
+  assert.deepEqual([due(day), due(boarder)], [300_000, 590_000]);
+
+  await s.recordPayment(newId(), day, t, 120_000, "CASH", "", "", s.today());
+  assert.equal(due(day), 180_000);
+  const old = fee("Tuition");
+  await s.changeFee(old, "School fees", 320_000);
+  await s.changeFee(old, "School fees", 320_000); // sent again after a lost answer
+  await refuses(s.changeFee(old, "Tuition", 1), /Someone else/);
+  assert.deepEqual([due(day), due(boarder)], [200_000, 610_000]);
+  const lines = byFee(s.charges.filter((c) => c.studentId === day.id), (id) => s.get("FeeItem", id)?.name);
+  assert.deepEqual(lines.map((c) => [c.description, c.amount]), [["School fees", 320_000]]);
+
+  // A secretary cannot make charges, but sees at once what a new pupil owes.
+  const sec = await join(s, "Sarah", "SECRETARY");
+  const late = await sec.saveStudent(draft(sec, "Mukasa"), true);
+  assert.equal(due(late, sec), 320_000);
+  await sec.recordPayment(newId(), late, t, 20_000, "CASH", "", "", s.today());
+  assert.equal(due(late, sec), 300_000);
+  await refuses(sec.settleFees(), /role/);
+  await refuses(sec.addFee(newId(), t, "Sports", 1, [], null), /role/);
+  assert.equal(await s.settleFees(), 1);
+  assert.equal(await s.settleFees(), 0);
+  await sec.refresh();
+  assert.equal(due(late, sec), 300_000);
+  assert.equal(sec.feesToSettle, "");
+
+  // Moving to P7 and boarding, and back.
+  const base = s.get("Student", late.id)!;
+  await s.saveStudent({ ...base, classId: classOf(s, "P7").id, residence: "BOARDING" }, true);
+  assert.equal(due(late), 590_000);
+  await s.settleFees();
+  await s.saveStudent({ ...s.get("Student", late.id)!, classId: base.classId, residence: "DAY" }, true);
+  await s.settleFees();
+  assert.equal(due(late), 300_000);
+
+  // Two people correct the same fee at once: one wins, and everyone ends on that amount.
+  const o = await again();
+  await Promise.allSettled([s.changeFee(fee("School fees"), "School fees", 330_000), o.changeFee(o.all("FeeItem").find((f) => f.name === "School fees")!, "School fees", 340_000)]);
+  for (const x of [s, o, s, o]) await x.settleFees();
+  await s.refresh();
+  const now = fee("School fees").amount;
+  assert.deepEqual([due(day), due(day, o)], [now - 120_000, now - 120_000]);
+  assert.equal(s.feesToSettle + o.feesToSettle, "");
+
+  await s.removeFee(fee("School fees"));
+  assert.deepEqual([due(day), due(boarder), due(late)], [-120_000, 290_000, -20_000]);
+});
+
+test("a new term starts from the last one's fees, and a term that is over is not charged again", async () => {
+  const { s } = await office(), p = await s.saveStudent(draft(s, "Okello"), true), old = s.term;
+  await s.addFee(newId(), old.id, "Tuition", 300_000, [], null);
+  await s.addFee(newId(), old.id, "P6 trip", 50_000, [classOf(s, "P6").id], null);
+  await s.recordPayment(newId(), p, old.id, 250_000, "CASH", "", "", s.today());
+  const items = s.all("FeeItem"), moved = [{ ...p, classId: classOf(s, "P6").id }, { ...p, id: "new" }], over = { ...old, endDate: "2020-04-30" };
+  assert.deepEqual(unbilled(over, items, moved, s.all("Charge"), s.today(), "", 1), []);
+  const raised = items.map((f) => ({ ...f, amount: f.amount + 1 })), only = new Set(items.map((f) => f.id));
+  assert.deepEqual(unbilled(over, raised, moved, s.all("Charge"), s.today(), "", 1, only).map((c) => [c.studentId, c.amount]), [[p.id, 1]]);
+  const added = { ...items[0], id: "f", classId: null }, set = unbilled(over, [added], moved, [], s.today(), "", 1, new Set(["f"]), true);
+  assert.deepEqual(set.map((c) => c.studentId), [p.id, "new"]);
+
+  const year = old.year + 1;
+  await s.addTerm(year, 1, `${year}-01-01`, `${year}-04-30`);
+  assert.equal(s.balances().get(p.id), 50_000);
+  await s.copyFees(old, s.term);
+  assert.equal(s.balances().get(p.id), 350_000);
+  await refuses(s.copyFees(old, s.term), /already has fees/);
 });
 
 test("a teacher sees and marks only their own", async () => {

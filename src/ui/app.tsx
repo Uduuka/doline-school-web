@@ -210,6 +210,13 @@ function Shell({ account, lock }: { account: Account; lock: () => void }) {
   const tabs = TABS.filter((t) => t.shows(store.me.role));
   const here = tabs.find((t) => t.id === tab) ?? tabs[0];
   const more = useRef<HTMLDetailsElement>(null);
+  // Charges pupils who join, or change class, soon after it happens. Balances are right meanwhile.
+  const toSettle = store.can("MANAGE_FEES") ? store.feesToSettle : "";
+  useEffect(() => {
+    if (!toSettle) return;
+    const soon = setTimeout(() => { store.settleFees().catch(() => {}); }, 3000);
+    return () => clearTimeout(soon);
+  }, [store, toSettle]);
   // A phone has room for five; the rest are behind More.
   const shown = tabs.length <= 5 ? tabs : tabs.slice(0, 4), hidden = tabs.slice(shown.length);
   const link = (t: (typeof tabs)[number], place: string) => (
