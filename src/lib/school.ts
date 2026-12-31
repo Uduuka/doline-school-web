@@ -201,8 +201,11 @@ export class SchoolStore {
   get students() { return this.all("Student").sort(byName); }
   get log() { return this.all("LogEntry").sort((a, b) => b.at - a.at).slice(0, 300); }
   subjectsIn = (section: Section) => this.all("Subject").filter((s) => s.section === section).sort((a, b) => a.sortOrder - b.sortOrder);
-  assessmentsIn = (termId: string) =>
-    this.all("Assessment").filter((a) => a.termId === termId).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+  assessmentsIn = (termId: string) => this.everyAssessmentIn(termId).filter((a) => !a.deleted);
+  /** With the sets the school does not take. */
+  everyAssessmentIn = (termId: string): Assessment[] =>
+    [...((this.data.get("Assessment") as Map<string, Assessment> | undefined)?.values() ?? [])]
+      .filter((a) => a.termId === termId).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
   bandsOf = (scale: Scale) => this.all("GradeBand").filter((b) => b.scale === scale).sort((a, b) => b.minMark - a.minMark);
   className = (id: string) => { const c = this.get("SchoolClass", id); return c ? classLabel(c) : ""; };
   can = (permission: Permission) => can(this.me.role, permission);
@@ -280,7 +283,9 @@ export class SchoolStore {
     checkTerm(year, number, startDate, endDate);
     check(!this.terms.some((t) => t.year === year && t.number === number), `Term ${number}, ${year} already exists.`);
     const old = this.terms.filter((t) => t.current).map((t): Change => ({ kind: "Term", data: { ...t, current: false, updatedAt: this.stamp(t) } }));
-    await this.send([...old, ...termRows(year, number, startDate, endDate, this.now())], `Added Term ${number}, ${year}`);
+    const last = this.terms.filter((t) => t.year * 10 + t.number < year * 10 + number).sort((a, b) => b.year * 10 + b.number - a.year * 10 - a.number)[0];
+    const sets = last ? this.everyAssessmentIn(last.id) : [];
+    await this.send([...old, ...termRows(year, number, startDate, endDate, this.now(), undefined, sets)], `Added Term ${number}, ${year}`);
   });
 
   makeCurrent = (termId: string) => this.inTurn(async () => {
@@ -409,10 +414,26 @@ export class SchoolStore {
     const old = this.get("Assessment", id);
     check(!this.all("Mark").some((m) => m.assessmentId === id && m.score > maxMark), `Some marks are already above ${maxMark}.`);
     const row: Assessment = {
-      id, termId, name: name.trim(), maxMark, weight, sortOrder: old?.sortOrder ?? this.assessmentsIn(termId).length, locked,
+      id, termId, name: name.trim(), maxMark, weight, sortOrder: old?.sortOrder ?? this.everyAssessmentIn(termId).length, locked,
       updatedAt: this.stamp(old), deleted: false,
     };
     await this.send([{ kind: "Assessment", data: row }], `Saved ${row.name}: out of ${maxMark}, weight ${weight}%${locked ? ", locked" : ""}`);
+  });
+
+  /** The exam sets a school takes in a term: each one's id with its weight, or null when it is not taken. */
+  chooseSets = (termId: string, weights: Record<string, number | null>) => this.inTurn(async () => {
+    this.require("MANAGE_EXAMS");
+    const taken = Object.values(weights).filter((w) => w !== null);
+    check(taken.length > 0, "Choose at least one exam set.");
+    check(taken.every((w) => Number.isInteger(w) && w >= 0 && w <= 100), "The weight must be between 0 and 100.");
+    check(taken.some((w) => w > 0), "At least one set must count towards the term mark.");
+    const all = this.everyAssessmentIn(termId).filter((a) => a.id in weights).map((old) => {
+      const weight = weights[old.id], row: Assessment = { ...old, weight: weight ?? old.weight, deleted: weight === null };
+      return { old, row };
+    });
+    const changes = all.filter(({ old, row }) => !same(old, row)).map(({ old, row }): Change => ({ kind: "Assessment", data: { ...row, updatedAt: this.stamp(old) } }));
+    const names = all.filter(({ row }) => !row.deleted).map(({ row }) => `${row.name} (${row.weight}%)`).join(", ");
+    if (changes.length) await this.send(changes, `Chose the exam sets for ${termLabel(this.get("Term", termId)!)}: ${names}`);
   });
 
   /** A null score clears the mark. */
@@ -421,7 +442,7 @@ export class SchoolStore {
     check(canEnterMarks(this.me.role, this.teachingOf(this.me.id), classId, section, subjectId), "You are not assigned this subject in this class.");
     const subject = this.subjectsIn(section).find((s) => s.id === subjectId), assessment = this.get("Assessment", assessmentId);
     if (!subject) throw new UserError("This class does not take that subject.");
-    if (!assessment) throw new UserError("That assessment no longer exists.");
+    if (!assessment || assessment.deleted) throw new UserError("That assessment no longer exists.");
     check(!assessment.locked, `${assessment.name} is locked.`);
     check(Object.values(scores).every((s) => s === null || (s >= 0 && s <= assessment.maxMark)), `Marks must be from 0 to ${assessment.maxMark}.`);
     const rows = Object.entries(scores).map(([studentId, score]): Change => {
@@ -612,7 +633,7 @@ export class SchoolStore {
     await this.pull();
     const now = this.now(), sections = new Set(d.sections);
     const school: School = {
-      id: "school", name: d.name.trim(), motto: "", address: d.address.trim(), phone: d.phone.trim(), email: "", showPositions: true,
+      id: "school", name: d.name.trim(), motto: "", address: d.address.trim(), phone: d.phone.trim(), email: "", showPositions: true, badge: "",
       divisionOneMax: 12, divisionTwoMax: 23, divisionThreeMax: 29, divisionFourMax: 34, updatedAt: now,
     };
     await this.send([
@@ -653,12 +674,14 @@ const bandRows = (scale: Scale, bands: Band[], now: number, seed?: string) => ba
   return { kind: "GradeBand", data };
 });
 
-function termRows(year: number, number: number, startDate: string, endDate: string, now: number, seed?: string): Change[] {
+/** `sets` are the last term's exam sets, taken or not. */
+function termRows(year: number, number: number, startDate: string, endDate: string, now: number, seed?: string, sets: Assessment[] = []): Change[] {
   const id = idFor(seed, "term");
   return [
     { kind: "Term", data: { id, year, number, startDate, endDate, current: true, updatedAt: now, deleted: false } },
+    ...sets.map((a): Change => ({ kind: "Assessment", data: { ...a, id: newId(), termId: id, locked: false, updatedAt: now } })),
     // End of term counts for everything until the school sets its own weights.
-    ...[["Beginning of term", 0], ["Mid term", 0], ["End of term", 100]].map(([name, weight], i): Change => ({
+    ...(sets.length ? [] : [["Beginning of term", 0], ["Mid term", 0], ["End of term", 100]]).map(([name, weight], i): Change => ({
       kind: "Assessment",
       data: {
         id: idFor(seed, `assessment-${i}`), termId: id, name: name as string, maxMark: 100, weight: weight as number, sortOrder: i,

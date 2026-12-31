@@ -1,10 +1,11 @@
 "use client";
 import { useContext, useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { METHODS, prettyDate, ranked, termLabel, ugx } from "@/lib/domain";
+import { badgeUrl } from "@/lib/badge";
+import { countedIn, initials, METHODS, outOf, prettyDate, ranked, termLabel, totalIn, totalLabel, ugx } from "@/lib/domain";
 import type { ClassReport, ReportRow } from "@/lib/school";
 import type { Payment, School, Student, Term } from "@/lib/types";
-import type { Draw } from "@/lib/pdf";
+import { aboutPupil, incomplete, type Draw } from "@/lib/pdf";
 import { Button, LockedContext } from "./kit";
 import { SharePdf } from "./share";
 
@@ -34,48 +35,50 @@ const Sheet = ({ children }: { children: ReactNode }) => (
   <article className="sheet mx-auto my-4 flex flex-col gap-4 p-[8mm] text-[10pt] leading-snug shadow">{children}</article>
 );
 
-const Head = ({ school, title }: { school: School; title: string }) => (
+const Head = ({ school, title, badge }: { school: School; title: string; badge?: string }) => (
   <header className="text-center">
-    <p className="text-[17pt] font-bold uppercase">{school.name}</p>
-    {[school.address, [school.phone, school.email].filter(Boolean).join("  |  "), school.motto].filter(Boolean).map((line) => <p key={line}>{line}</p>)}
+    <div className={badge ? "relative min-h-[70pt] px-[78pt]" : ""}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- it is part of the school's own record */}
+      {badge && <img src={badgeUrl(badge)} alt="School badge" className="absolute top-0 left-0 size-[70pt] object-contain" />}
+      <p className="text-[17pt] font-bold break-words uppercase">{school.name}</p>
+      {[school.address, [school.phone, school.email].filter(Boolean).join("  |  "), school.motto].filter(Boolean).map((line) => <p key={line} className="break-words">{line}</p>)}
+    </div>
     <hr className="my-2 border-t-2 border-black" />
     <h1 className="text-[13pt] font-bold uppercase">{title}</h1>
   </header>
 );
 const Pair = ({ label, children }: { label: string; children: ReactNode }) => <p>{label} <b>{children}</b></p>;
-const initials = (name: string) => name.split(" ").filter(Boolean).map((w) => w[0].toUpperCase()).join("");
 
 export function ReportCard({ school, report, row, nextTerm, today }: { school: School; report: ClassReport; row: ReportRow; nextTerm?: Term; today: string }) {
-  const { student: s, result: r } = row, columns = report.assessments, cell = "py-1 pr-2 text-left align-top";
+  const { result: r } = row, columns = report.assessments, counted = countedIn(r).length, cell = "py-1 pr-2 text-left align-top";
   return (
     <Sheet>
-      <Head school={school} title={`Pupil's report: ${termLabel(report.term)}`} />
-      <div className="grid grid-cols-2 gap-1">
-        <Pair label="Name:">{s.lastName} {s.firstName}</Pair><Pair label="Class:">{report.className}</Pair>
-        <Pair label="Admission no:">{s.admissionNo}</Pair>
-        {row.daysRecorded > 0 && <Pair label="Days attended:">{row.daysPresent} of {row.daysRecorded}</Pair>}
-      </div>
-      <table className="w-full border-collapse">
+      <Head school={school} title={`Pupil's report: ${termLabel(report.term)}`} badge={school.badge} />
+      <div className="grid grid-cols-2 gap-1">{aboutPupil(school, report, row).map(([label, value]) => <Pair key={label} label={label}>{value}</Pair>)}</div>
+      <table className="w-full border-collapse max-sm:text-[8pt]">
         <thead className="shade bg-[#e0e0e0]"><tr>
           <th className={cell + " pl-1"}>Subject</th>
           {columns.map((a) => <th key={a.id} className={cell}>{initials(a.name)} /{a.maxMark}</th>)}
-          <th className={cell}>Mark</th><th className={cell}>Grade</th><th className={cell}>Remark</th>
+          <th className={cell}>Mark</th><th className={cell}>Grade</th>
         </tr></thead>
         <tbody>{r.subjects.map((x) => (
           <tr key={x.subject.id} className="border-b border-[#999]">
             <td className={cell + " pl-1"}>{x.subject.name}</td>
             {columns.map((a) => <td key={a.id} className={cell}>{x.scores[a.id] ?? "-"}</td>)}
             <td className={cell + " font-bold"}>{x.finalMark ?? "-"}</td><td className={cell + " font-bold"}>{x.grade?.label ?? "-"}</td>
-            <td className={cell}>{x.grade?.remark}</td>
           </tr>))}</tbody>
+        {ranked(report.section) && counted > 0 && <tfoot className="shade bg-[#f0f0f0] font-bold"><tr>
+          <td className={cell + " pl-1"}>{totalLabel(r)}</td>
+          {columns.map((a) => <td key={a.id} className={cell}>{outOf(totalIn(r, a.id), a.maxMark * counted)}</td>)}
+          <td className={cell}>{outOf(r.total, 100 * counted)}</td><td className={cell} />
+        </tr></tfoot>}
       </table>
       {ranked(report.section) && (r.total === null
-        ? <p>Results incomplete: a mark is missing, so no aggregate or position is given.</p>
+        ? <p>{incomplete(school)}</p>
         : <div className="flex flex-wrap gap-x-6 gap-y-1">
-            <Pair label="Total:">{r.total}</Pair><Pair label="Average:">{r.average}%</Pair>
+            <Pair label="Average:">{r.average}%</Pair>
             {r.aggregate !== null && <Pair label="Aggregate:">{r.aggregate}</Pair>}
             {r.division !== null && <Pair label="Division:">{r.division}</Pair>}
-            {school.showPositions && <Pair label="Position:">{r.position} of {r.classSize}</Pair>}
           </div>)}
       {[["Class teacher's comment", row.comment.classTeacher], ["Headteacher's comment", row.comment.headteacher]].map(([title, text]) => (
         <div key={title}>

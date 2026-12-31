@@ -1,10 +1,10 @@
 "use client";
 import { useCallback, useState } from "react";
-import { ATTENDANCE, canEnterMarks, canSeeReports, canTakeRegister, classLabel, sectionOf, termLabel } from "@/lib/domain";
+import { ATTENDANCE, canEnterMarks, canSeeReports, canTakeRegister, classLabel, initials, sectionOf, termLabel } from "@/lib/domain";
 import { drawReportCard } from "@/lib/pdf";
 import { newId, UserError, type ReportRow } from "@/lib/school";
 import { classResults, markSheet, registerList } from "@/lib/tables";
-import type { Assessment, AttendanceStatus, SchoolClass, Student, Subject } from "@/lib/types";
+import type { Assessment, AttendanceStatus, SchoolClass, Student, Subject, Term } from "@/lib/types";
 import { Button, Chip, Dialog, Empty, Field, Form, mayLeave, Muted, optionsOf, Page, Pick, Problem, Rows, Toggle, Two, useAct, useSay, useStore, useUnsaved } from "./kit";
 import { PrintView, ReportCard } from "./print";
 import { fullName } from "./pupils";
@@ -65,7 +65,7 @@ export function MarksScreen() {
   const subjectsFor = (c: SchoolClass) => store.subjectsIn(sectionOf(c)).filter((s) => canEnterMarks(store.me.role, teaching, c.id, s.section, s.id));
   const classes = store.classes.filter((c) => subjectsFor(c).length > 0);
   const [classId, setClassId] = useState(""), [subjectId, setSubjectId] = useState(""), [assessmentId, setAssessmentId] = useState("");
-  const [editing, setEditing] = useState<Assessment | "new" | null>(null);
+  const [editing, setEditing] = useState<Assessment | "new" | null>(null), [choosing, setChoosing] = useState(false);
   const c = classes.find((x) => x.id === classId) ?? classes[0], subjects = c ? subjectsFor(c) : [];
   const subject = subjects.find((s) => s.id === subjectId) ?? subjects[0];
   const assessment = assessments.find((a) => a.id === assessmentId) ?? assessments.findLast((a) => !a.locked) ?? assessments.at(-1);
@@ -73,8 +73,10 @@ export function MarksScreen() {
     {store.can("MANAGE_EXAMS") && <div className="flex flex-wrap items-center gap-2">
       <Muted>{termLabel(store.term)}:</Muted>
       {assessments.map((a) => <Button key={a.id} look="outline" onClick={() => setEditing(a)}>{a.name} ({a.weight}%){a.locked ? ", locked" : ""}</Button>)}
+      <Button look="text" onClick={() => setChoosing(true)}>Choose exam sets</Button>
       <Button look="text" onClick={() => setEditing("new")}>Add assessment</Button>
     </div>}
+    {choosing && <ExamSetsDialog term={store.term} close={() => setChoosing(false)} />}
     {editing && <AssessmentDialog old={editing === "new" ? undefined : editing} close={() => setEditing(null)} />}
   </>;
   if (!c || !subject) return <Page title="Marks">{top}<Empty>You have no subjects to enter marks for. The headteacher can assign them under Staff.</Empty></Page>;
@@ -129,6 +131,38 @@ function MarkSheet({ c, subject, assessment, top }: { c: SchoolClass; subject: S
           </label>);
       })}</Rows>}
     </Page>
+  );
+}
+
+/** The headteacher ticks the exam sets the school takes in a term. */
+export function ExamSetsDialog({ term, close }: { term: Term; close: () => void }) {
+  const store = useStore(), say = useSay();
+  const [rows, setRows] = useState(() => store.everyAssessmentIn(term.id).map((a) => ({ id: a.id, name: a.name, on: !a.deleted, weight: String(a.weight) })));
+  const tick = (id: string, on: boolean) => setRows((now) => {
+    const next = now.map((r) => (r.id === id ? { ...r, on } : r));
+    if (next.some((r) => r.on && r.weight !== "0")) return next;
+    // Something must make the term mark: without the set that did, the last one taken does.
+    const last = next.findLast((r) => r.on);
+    return next.map((r) => (r === last ? { ...r, weight: "100" } : r));
+  });
+  const counting = rows.filter((r) => r.on && +r.weight > 0), sum = counting.reduce((n, r) => n + +r.weight, 0);
+  return (
+    <Dialog title={`Exam sets for ${termLabel(term)}`} close={close}>
+      <Form label="Save" cancel={close} save={async () => {
+        await store.chooseSets(term.id, Object.fromEntries(rows.map((r) => [r.id, r.on ? (/^\d+$/.test(r.weight.trim()) ? +r.weight : NaN) : null])));
+        say("Exam sets saved"); close();
+      }}>
+        <Muted>Tick the sets the school takes this term. Only these are marked and shown on report cards.</Muted>
+        {rows.map((r) => <div key={r.id}>
+          <Toggle label={`${r.name} (${initials(r.name)})`} on={r.on} change={(on) => tick(r.id, on)} />
+          {r.on && <div className="pl-8"><Field label={`${initials(r.name)} counts towards the term mark (%)`} kind="number" value={r.weight}
+            change={(weight) => setRows((now) => now.map((x) => (x.id === r.id ? { ...x, weight } : x)))} /></div>}
+        </div>)}
+        {/* Weights are shares of their sum, so 100 and 100 count half each. */}
+        {sum > 0 && <p>Term mark: {counting.map((r) => `${initials(r.name)} ${Math.floor((+r.weight * 100) / sum)}%`).join(" + ")}</p>}
+        <Muted>0% shows a set on the report card without counting it. Marks already entered for a set you untick are kept.</Muted>
+      </Form>
+    </Dialog>
   );
 }
 

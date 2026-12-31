@@ -41,9 +41,10 @@ for (const [i, name] of names.entries()) {
     notes: "", admittedOn: s.today(), consentAt: 0, updatedAt: 0, deleted: false,
   }, true));
 }
-const p5 = s.classes.find((c) => c.level === "P5")!, eot = s.assessmentsIn(s.term.id)[2], five = pupils.slice(0, 5);
-for (const [n, subject] of s.subjectsIn("UPPER_PRIMARY").slice(0, 3).entries()) {
-  await s.saveMarks(eot.id, p5.id, subject.id, Object.fromEntries(five.map((p, i) => [p.id, 94 - i * 9 - n * 3])));
+const p5 = s.classes.find((c) => c.level === "P5")!, five = pupils.slice(0, 5);
+// The last pupil missed one paper in each set.
+for (const [k, set] of s.assessmentsIn(s.term.id).entries()) for (const [n, subject] of s.subjectsIn("UPPER_PRIMARY").entries()) {
+  await s.saveMarks(set.id, p5.id, subject.id, Object.fromEntries(five.slice(0, n === 3 ? 4 : 5).map((p, i) => [p.id, 84 + k * 5 - i * 9 - n * 3])));
 }
 await s.addFee(newId(), s.term.id, "Tuition", 350_000, [], null);
 await s.addFee(newId(), s.term.id, "Boarding", 400_000, [], "BOARDING");
