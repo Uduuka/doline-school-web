@@ -45,9 +45,8 @@ const p5 = s.classes.find((c) => c.level === "P5")!, eot = s.assessmentsIn(s.ter
 for (const [n, subject] of s.subjectsIn("UPPER_PRIMARY").slice(0, 3).entries()) {
   await s.saveMarks(eot.id, p5.id, subject.id, Object.fromEntries(five.map((p, i) => [p.id, 94 - i * 9 - n * 3])));
 }
-await s.addFeeItem(newId(), s.term.id, "Tuition", 350_000, null, null);
-await s.addFeeItem(newId(), s.term.id, "Boarding", 400_000, null, "BOARDING");
-await s.billTerm(s.term);
+await s.addFee(newId(), s.term.id, "Tuition", 350_000, [], null);
+await s.addFee(newId(), s.term.id, "Boarding", 400_000, [], "BOARDING");
 
 const errors: Record<string, number> = { DS001: 400, DS002: 400, DS003: 400 };
 createServer(async (req, res) => {

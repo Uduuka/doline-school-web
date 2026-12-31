@@ -3,6 +3,7 @@ import {
   divisionsOf, divisionsValid, LEVELS, levelOrder, METHODS, normalizePhone, prettyDate, ranked, ROLES, scaleOf, sectionOf, termLabel, ugx,
   type Band, type Permission, type StudentResult, type Teaching,
 } from "./domain.ts";
+import { unbilled } from "./fees.ts";
 import { hashPin, pinMatches } from "./pin.ts";
 import {
   KINDS, type Assessment, type Attendance, type AttendanceStatus, type Charge, type FeeItem, type GradeBand, type Kind, type Level,
@@ -144,8 +145,7 @@ export class SchoolStore {
     let problem: string | null = null;
     for (let i = 0; i < ordered.length; i += 200) {
       for (const a of await this.push(ordered.slice(i, i + 200))) {
-        // Two people billing the same fee make one charge, which is what both wanted.
-        if (a.status === "stale" && a.kind !== "Charge") problem ??= "Someone else changed this a moment ago. Their version is shown now; check it and save again.";
+        if (a.status === "stale") problem ??= "Someone else changed this a moment ago. Their version is shown now; check it and save again.";
         if (a.status === "rejected") problem ??= a.reason ?? "The server did not accept this change.";
       }
     }
@@ -215,7 +215,7 @@ export class SchoolStore {
   /** What each pupil owes; below zero is credit. */
   balances(): Map<string, number> {
     const due = new Map<string, number>();
-    for (const c of this.all("Charge")) due.set(c.studentId, (due.get(c.studentId) ?? 0) + c.amount);
+    for (const c of this.charges) due.set(c.studentId, (due.get(c.studentId) ?? 0) + c.amount);
     for (const p of this.all("Payment")) if (p.voidedAt === null) due.set(p.studentId, (due.get(p.studentId) ?? 0) - p.amount);
     return due;
   }
@@ -444,36 +444,94 @@ export class SchoolStore {
     await this.send([{ kind: "ReportComment", data }]);
   });
 
-  addFeeItem = (id: string, termId: string, name: string, amount: number, classId: string | null, residence: Residence | null) => this.inTurn(async () => {
+  /** Sends changes to fees with the charges they lead to, so pupils' balances change at the same moment. */
+  private async sendFees(fees: FeeItem[], log: string, adding = false) {
+    const ids = new Set(fees.map((f) => f.id)), term = this.get("Term", fees[0].termId)!;
+    await this.send(fees.map((data): Change => ({ kind: "FeeItem", data })), log);
+    await this.settle(term, ids, adding);
+  }
+
+  private async settle(term: Term, only?: Set<string>, adding = false) {
+    // The answers bring back what others charged meanwhile, so a second look leaves nothing over.
+    for (let look = 0; look < 3; look++) {
+      const due = unbilled(term, this.everyFee, this.students, this.all("Charge"), this.today(), this.me.id, this.now(), only, adding);
+      if (!due.length) return;
+      for (let i = 0; i < due.length; i += 200) await this.push(due.slice(i, i + 200).map((data): Change => ({ kind: "Charge", data })));
+      this.changed();
+    }
+  }
+
+  /** Removed fees too: what was charged for them still has to be taken off. */
+  private get everyFee() { return [...((this.data.get("FeeItem") as Map<string, FeeItem> | undefined)?.values() ?? [])]; }
+
+  private notYetCharged() {
+    if (this.unbilledAt !== this.version) {
+      this.unbilledNow = this.term ? unbilled(this.term, this.everyFee, this.students, this.all("Charge"), this.today(), "", this.now()) : [];
+      this.unbilledAt = this.version;
+    }
+    return this.unbilledNow;
+  }
+  private unbilledAt = -1;
+  private unbilledNow: Charge[] = [];
+
+  /**
+   * What pupils are charged, with what the current term has still to charge, so a balance is right at
+   * once, even for someone whose role cannot make charges. settleFees then makes them.
+   */
+  get charges(): Charge[] { return [...this.all("Charge"), ...this.notYetCharged()]; }
+  /** Changes whenever there is something new to charge; empty when there is not. */
+  get feesToSettle() { return this.notYetCharged().map((c) => `${c.id}=${c.amount}`).join(); }
+
+  /** Makes the charges that pupils who joined or changed class are due. */
+  settleFees = () => this.inTurn(async () => {
+    this.require("MANAGE_FEES");
+    await this.pull();
+    const term = this.term, pupils = new Set(this.notYetCharged().map((c) => c.studentId)).size;
+    if (!pupils) return 0;
+    await this.settle(term);
+    await this.send([], `Fees for ${termLabel(term)} brought up to date for ${pupils} ${pupils === 1 ? "pupil" : "pupils"}`);
+    return pupils;
+  });
+
+  /** Sets a fee for the given classes, or for every class when there are none, and charges the pupils it is for. `id` is kept while the form is open. */
+  addFee = (id: string, termId: string, name: string, amount: number, classIds: string[], residence: Residence | null) => this.inTurn(async () => {
     this.require("MANAGE_FEES");
     check(!!name.trim(), "Enter what the fee is for.");
-    const data: FeeItem = { id, termId, name: name.trim(), amount, classId, residence, updatedAt: this.stamp(this.get("FeeItem", id)), deleted: false };
-    await this.send([{ kind: "FeeItem", data }], `Added fee ${data.name}, ${ugx(amount)}`);
+    await this.pull();
+    const fees = (classIds.length ? classIds : [null]).map((classId): FeeItem => {
+      const own = classIds.length > 1 ? `${id}-${classId}` : id;
+      return { id: own, termId, name: name.trim(), amount, classId, residence, updatedAt: this.stamp(this.get("FeeItem", own)), deleted: false };
+    });
+    await this.sendFees(fees, `Added fee ${name.trim()}, ${ugx(amount)}${fees.length > 1 ? `, for ${fees.length} classes` : ""}`, true);
   });
 
-  deleteFeeItem = (item: FeeItem) => this.inTurn(async () => {
+  changeFee = (old: FeeItem, name: string, amount: number) => this.inTurn(async () => {
     this.require("MANAGE_FEES");
+    check(!!name.trim(), "Enter what the fee is for.");
     await this.pull();
-    check(!this.all("Charge").some((c) => c.feeItemId === item.id), "Pupils have been billed for this. Give a discount instead.");
-    await this.send([{ kind: "FeeItem", data: { ...item, deleted: true, updatedAt: this.stamp(item) } }], `Removed fee ${item.name}`);
+    const now = this.get("FeeItem", old.id);
+    const next: FeeItem = { ...old, name: name.trim(), amount, updatedAt: this.stamp(now) };
+    // Saving again after a lost answer finds the change already made.
+    check(!!now && (same(now, old) || same(now, next)), CLASH);
+    await this.sendFees([next], `Changed fee ${old.name}, ${ugx(old.amount)}, to ${next.name}, ${ugx(amount)}`);
   });
 
-  /** Charges every active pupil for the term's fees that apply to them; returns how many charges were new. */
-  billTerm = (term: Term) => this.inTurn(async () => {
+  removeFee = (fee: FeeItem) => this.inTurn(async () => {
     this.require("MANAGE_FEES");
     await this.pull();
-    const items = this.all("FeeItem").filter((f) => f.termId === term.id);
-    check(items.length > 0, "Add the term's fees first.");
-    const now = this.now();
-    const charges = this.students.filter((s) => s.status === "ACTIVE").flatMap((s) =>
-      items.filter((f) => (f.classId === null || f.classId === s.classId) && (f.residence === null || f.residence === s.residence))
-        // The apps use the same id, so billing twice, or on two devices, cannot charge twice.
-        .map((f): Charge => ({
-          id: `${f.id}|${s.id}`, studentId: s.id, termId: term.id, feeItemId: f.id, description: f.name, amount: f.amount,
-          createdBy: this.me.id, createdAt: now, updatedAt: now, deleted: false,
-        }))).filter((c) => !this.get("Charge", c.id));
-    if (charges.length) await this.send(charges.map((data): Change => ({ kind: "Charge", data })), `Billed ${termLabel(term)}: ${charges.length} new ${charges.length === 1 ? "charge" : "charges"}`);
-    return charges.length;
+    await this.sendFees([{ ...fee, deleted: true, updatedAt: this.stamp(this.get("FeeItem", fee.id)) }], `Removed fee ${fee.name}, ${ugx(fee.amount)}`);
+  });
+
+  /** Starts a term's fees from an earlier term's. Fees for a class that no longer exists are left behind. */
+  copyFees = (from: Term, to: Term) => this.inTurn(async () => {
+    this.require("MANAGE_FEES");
+    await this.pull();
+    const fees = this.all("FeeItem"), classes = new Set(this.classes.map((c) => c.id));
+    check(!fees.some((f) => f.termId === to.id), `${termLabel(to)} already has fees.`);
+    const copies = fees.filter((f) => f.termId === from.id && (f.classId === null || classes.has(f.classId)))
+      .map((f): FeeItem => ({ ...f, id: newId(), termId: to.id, updatedAt: this.now() }));
+    check(copies.length > 0, `${termLabel(from)} has no fees to copy.`);
+    await this.sendFees(copies, `Copied the fees of ${termLabel(from)} to ${termLabel(to)}`, true);
   });
 
   giveDiscount = (id: string, student: Student, termId: string, amount: number, reason: string) => this.inTurn(async () => {
