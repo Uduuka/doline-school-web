@@ -1,6 +1,7 @@
 // Draws PDF files the way the apps do: print/PdfCanvas.kt, Documents.kt and Table.kt. Change both together.
 import type { jsPDF } from "jspdf";
-import { grouped, METHODS, prettyDate, ranked, termLabel, ugx } from "./domain.ts";
+import { badgeUrl } from "./badge.ts";
+import { countedIn, grouped, initials, METHODS, outOf, prettyDate, ranked, termLabel, totalIn, totalLabel, ugx } from "./domain.ts";
 import type { ClassReport, ReportRow } from "./school.ts";
 import type { Cell, Table } from "./tables.ts";
 import type { Payment, School, Student, Term } from "./types.ts";
@@ -19,6 +20,15 @@ class Canvas {
   text(text: string, x: number, y: number, size: number, bold = false) { if (text) { this.font(size, bold); this.doc.text(text, x, y); } }
   line(x1: number, y1: number, x2: number, y2: number, width = 0.7) { this.doc.setLineWidth(width).line(x1, y1, x2, y2); }
   fill(x: number, y: number, w: number, h: number, gray: number) { const g = gray * 255; this.doc.setFillColor(g, g, g).rect(x, y, w, h, "F"); }
+  /** Draws a JPEG in the middle of a square with sides of `box`, or nothing when it cannot be read. */
+  picture(jpegBase64: string, x: number, y: number, box: number) {
+    const jpeg = badgeUrl(jpegBase64);
+    try {
+      const { width, height } = this.doc.getImageProperties(jpeg), scale = box / Math.max(width, height), w = width * scale, h = height * scale;
+      // The name lets a class's report cards share one copy.
+      this.doc.addImage(jpeg, "JPEG", x + (box - w) / 2, y + (box - h) / 2, w, h, "badge");
+    } catch (e) { console.error(e); }
+  }
   width(text: string, size: number, bold = false) { this.font(size, bold); return this.doc.getTextWidth(text); }
   centered(text: string, y: number, size: number, bold = false, x = W / 2) { this.text(text, x - this.width(text, size, bold) / 2, y, size, bold); }
   /** Shortens text that would run past `max`. */
@@ -54,15 +64,20 @@ export async function pdf(fonts: Fonts, draw: (c: Canvas) => void): Promise<Uint
   return new Uint8Array(doc.output("arraybuffer"));
 }
 
-function letterhead(c: Canvas, school: School, title: string, pageWidth = W) {
-  const middle = pageWidth / 2, right = pageWidth - MARGIN, room = right - MARGIN;
-  let y = 56;
-  c.centered(c.fit(school.name.toUpperCase(), room, 17, true), y, 17, true, middle);
+const BADGE = 70;
+
+/** `badge` is printed on the left, and the words keep clear of it. */
+function letterhead(c: Canvas, school: School, title: string, pageWidth = W, badge = "") {
+  const middle = pageWidth / 2, right = pageWidth - MARGIN, room = right - MARGIN - (badge ? 2 * (BADGE + 8) : 0), name = school.name.toUpperCase();
+  let y = 56, size = 17;
+  while (size > 11 && c.width(name, size, true) > room) size -= 0.5;
+  c.centered(c.fit(name, room, size, true), y, size, true, middle);
   for (const line of [school.address, [school.phone, school.email].filter(Boolean).join("  |  "), school.motto].filter(Boolean)) {
     y += 14; c.centered(c.fit(line, room, 10), y, 10, false, middle);
   }
+  if (badge) { c.picture(badge, MARGIN, 32, BADGE); y = Math.max(y, 32 + BADGE - 6); }
   y += 12; c.line(MARGIN, y, right, y, 1.4);
-  y += 22; c.centered(c.fit(title, room, 13, true), y, 13, true, middle);
+  y += 22; c.centered(c.fit(title, right - MARGIN, 13, true), y, 13, true, middle);
   return y + 24;
 }
 
@@ -128,23 +143,34 @@ export function drawTable(c: Canvas, school: School, table: Table, today: string
   }
 }
 
-const initials = (name: string) => name.split(" ").filter(Boolean).map((w) => w[0].toUpperCase()).join("");
 const RIGHT = W - MARGIN, ROOM = RIGHT - MARGIN;
+
+/** Two to a line, so the position stands under the class. */
+export function aboutPupil(school: School, report: ClassReport, { student: s, result: r, daysPresent, daysRecorded }: ReportRow): [string, string][] {
+  return [
+    ["Name:", `${s.lastName} ${s.firstName}`], ["Class:", report.className], ["Admission no:", s.admissionNo],
+    ...(ranked(report.section) && school.showPositions ? [["Position:", r.position === null ? "-" : `${r.position} out of ${r.classSize}`] as [string, string]] : []),
+    ...(daysRecorded > 0 ? [["Days attended:", `${daysPresent} of ${daysRecorded}`] as [string, string]] : []),
+  ];
+}
+export const incomplete = (school: School) =>
+  `Results incomplete: a mark is missing, so no aggregate${school.showPositions ? " or position" : ""} is given.`;
 
 /** One pupil per page. */
 export function drawReportCard(c: Canvas, school: School, report: ClassReport, row: ReportRow, nextTerm: Term | undefined, today: string) {
   c.newPage();
-  const { student: s, result: r } = row, rank = ranked(report.section), columns = report.assessments;
-  let y = letterhead(c, school, `PUPIL'S REPORT: ${termLabel(report.term).toUpperCase()}`);
-  pair(c, "Name:", `${s.lastName} ${s.firstName}`, MARGIN, y, 300);
-  pair(c, "Class:", report.className, 350, y, 200);
-  y += 16;
-  pair(c, "Admission no:", s.admissionNo, MARGIN, y, 300);
-  if (row.daysRecorded > 0) pair(c, "Days attended:", `${row.daysPresent} of ${row.daysRecorded}`, 350, y, 200);
-  y += 22;
+  const { result: r } = row, rank = ranked(report.section), columns = report.assessments;
+  let y = letterhead(c, school, `PUPIL'S REPORT: ${termLabel(report.term).toUpperCase()}`, W, school.badge);
+  const about = aboutPupil(school, report, row);
+  for (let i = 0; i < about.length; i += 2) {
+    pair(c, ...about[i], MARGIN, y, 300);
+    if (about[i + 1]) pair(c, ...about[i + 1], 350, y, 200);
+    y += 16;
+  }
+  y += 6;
 
-  const gradeX = 430, finalX = 390, columnWidth = columns.length ? Math.min(60, (finalX - 200) / columns.length) : 0;
-  const firstX = finalX - columnWidth * columns.length, gradeWidth = rank ? 34 : 62, remarkX = gradeX + gradeWidth + 2;
+  const gradeX = 480, finalX = 425, columnWidth = columns.length ? Math.min(64, (finalX - 200) / columns.length) : 0;
+  const firstX = finalX - columnWidth * columns.length, counted = countedIn(r).length;
   c.fill(MARGIN, y - 12, ROOM, 18, 0.88);
   c.text("Subject", MARGIN + 4, y, 9.5, true);
   columns.forEach((a, i) => c.text(c.fit(`${initials(a.name)} /${a.maxMark}`, columnWidth - 4, 9, true), firstX + i * columnWidth, y, 9, true));
@@ -155,20 +181,25 @@ export function drawReportCard(c: Canvas, school: School, report: ClassReport, r
     c.text(c.fit(x.subject.name, firstX - MARGIN - 10, 10), MARGIN + 4, y, 10);
     columns.forEach((a, i) => c.text(String(x.scores[a.id] ?? "-"), firstX + i * columnWidth, y, 10));
     c.text(String(x.finalMark ?? "-"), finalX, y, 10, true);
-    c.text(c.fit(x.grade?.label ?? "-", gradeWidth, 10, true), gradeX, y, 10, true);
-    c.text(c.fit(x.grade?.remark ?? "", RIGHT - remarkX, 8), remarkX, y, 8);
+    c.text(c.fit(x.grade?.label ?? "-", RIGHT - gradeX, 10, true), gradeX, y, 10, true);
     c.line(MARGIN, y + 6, RIGHT, y + 6, 0.3);
+    y += 19;
+  }
+  if (rank && counted) {
+    c.fill(MARGIN, y - 12, ROOM, 18, 0.94);
+    c.text(c.fit(totalLabel(r), firstX - MARGIN - 10, 10, true), MARGIN + 4, y, 10, true);
+    const size = columnWidth < 52 ? 8 : 10;
+    columns.forEach((a, i) => c.text(c.fit(outOf(totalIn(r, a.id), a.maxMark * counted), columnWidth - 3, size, true), firstX + i * columnWidth, y, size, true));
+    c.text(outOf(r.total, 100 * counted), finalX, y, 10, true);
     y += 19;
   }
   y += 10;
   if (rank) {
-    if (r.total === null) c.text("Results incomplete: a mark is missing, so no aggregate or position is given.", MARGIN, y, 10);
+    if (r.total === null) c.text(incomplete(school), MARGIN, y, 10);
     else {
-      pair(c, "Total:", `${r.total}`, MARGIN, y, 100);
-      pair(c, "Average:", `${r.average}%`, 130, y, 100);
-      if (r.aggregate !== null) pair(c, "Aggregate:", `${r.aggregate}`, 230, y, 90);
-      if (r.division !== null) pair(c, "Division:", r.division, 330, y, 90);
-      if (school.showPositions) pair(c, "Position:", `${r.position} of ${r.classSize}`, 425, y, 130);
+      pair(c, "Average:", `${r.average}%`, MARGIN, y, 120);
+      if (r.aggregate !== null) pair(c, "Aggregate:", `${r.aggregate}`, 180, y, 120);
+      if (r.division !== null) pair(c, "Division:", r.division, 350, y, 120);
     }
     y += 28;
   }

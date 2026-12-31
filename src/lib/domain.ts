@@ -140,6 +140,19 @@ export type StudentResult = {
   division: string | null; position: number | null; classSize: number;
 };
 
+export const countedIn = (r: StudentResult) => r.subjects.filter((s) => s.subject.counted);
+
+/** What one exam set adds up to in the subjects that count, or null while a mark is missing. */
+export function totalIn(r: StudentResult, assessmentId: string): number | null {
+  const scores = countedIn(r).map((s) => s.scores[assessmentId]);
+  return !scores.length || scores.some((s) => s === undefined) ? null : scores.reduce((a, b) => a + b, 0);
+}
+/** Not every subject may count, and then the column does not add up to its total. */
+export const totalLabel = (r: StudentResult) => (countedIn(r).length === r.subjects.length ? "Total" : "Total (counted subjects)");
+export const outOf = (total: number | null, most: number) => (total === null ? "-" : `${total}/${most}`);
+/** Beginning of term is BOT. */
+export const initials = (name: string) => name.split(" ").filter(Boolean).map((w) => w[0].toUpperCase()).join("");
+
 export function finalMark(assessments: ReportAssessment[], scores: Record<string, number>): number | null {
   const weighted = assessments.filter((a) => a.weight > 0);
   if (!weighted.length || weighted.some((a) => scores[a.id] === undefined)) return null;
