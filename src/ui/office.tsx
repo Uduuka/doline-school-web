@@ -1,9 +1,11 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { badgeUrl, shrinkBadge } from "@/lib/badge";
 import { signOut } from "@/lib/cloud";
-import { classLabel, divisionsOf, LEVELS, prettyDate, prettyTime, ranked, ROLES, sectionOf, SECTIONS, termLabel, type Permission } from "@/lib/domain";
+import { classLabel, divisionsOf, initials, LEVELS, prettyDate, prettyTime, ranked, ROLES, sectionOf, SECTIONS, termLabel, type Permission } from "@/lib/domain";
 import { newId, UserError } from "@/lib/school";
-import type { Level, Role, Scale, School, SchoolClass, Section as SchoolSection, Staff, Subject } from "@/lib/types";
+import type { Level, Role, Scale, School, SchoolClass, Section as SchoolSection, Staff, Subject, Term } from "@/lib/types";
+import { ExamSetsDialog } from "./classes";
 import { Button, Chip, Dialog, Empty, Field, Form, go, goSaved, mayLeave, Muted, optionsOf, Page, Pick, Problem, rowLink, Rows, Section, Toggle, Two, useAct, useSay, useStore, useUnsaved } from "./kit";
 
 type Account = { id: string; email: string | null };
@@ -136,24 +138,53 @@ function SchoolSettings() {
         <Field label="Name" value={d.name} change={set("name")} limit={120} /><Field label="Motto" value={d.motto} change={set("motto")} />
         <Field label="Address" value={d.address} change={set("address")} />
         <Two><Field label="Phone" kind="tel" value={d.phone} change={set("phone")} /><Field label="Email" kind="email" value={d.email} change={set("email")} /></Two>
-        <Toggle label="Print class positions on report cards" on={d.showPositions} change={set("showPositions")} />
+        <h3 className="font-semibold">Report cards</h3>
+        <BadgePicker badge={d.badge ?? ""} change={set("badge")} />
+        <Toggle label="Show the pupil's position on report cards" on={d.showPositions} change={set("showPositions")} />
       </Form>
     </Section>
   );
 }
 
+function BadgePicker({ badge, change }: { badge: string; change: (badge: string) => void }) {
+  const { busy, error, act } = useAct(), input = useRef<HTMLInputElement>(null);
+  const read = (file: File) => act(async () => {
+    const small = await shrinkBadge(file);
+    if (!small) throw new UserError("That picture could not be used. Choose a PNG or JPG file.");
+    change(small);
+  });
+  return (
+    <div className="flex items-center gap-4">
+      {/* eslint-disable-next-line @next/next/no-img-element -- it is part of the school's own record */}
+      {badge && <img src={badgeUrl(badge)} alt="The school badge" className="size-20 shrink-0 object-contain" />}
+      <div className="min-w-0">
+        <p>School badge</p>
+        <Muted>{badge ? "Printed at the top of every report card." : "Choose a picture to print it at the top of every report card."}</Muted>
+        <input ref={input} type="file" accept="image/*" hidden aria-label="Badge picture"
+          onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) read(file); }} />
+        <Button look="text" className="-ml-3" disabled={busy} onClick={() => input.current!.click()}>{badge ? "Change badge" : "Choose badge"}</Button>
+        {badge && <Button look="text" disabled={busy} onClick={() => change("")}>Remove badge</Button>}
+        <Problem>{error}</Problem>
+      </div>
+    </div>
+  );
+}
+
 function TermSettings() {
-  const store = useStore(), say = useSay(), { busy, error, act } = useAct(), [adding, setAdding] = useState(false);
+  const store = useStore(), say = useSay(), { busy, error, act } = useAct(), [adding, setAdding] = useState(false), [choosing, setChoosing] = useState<Term | null>(null);
   return (
     <Section title="Terms" action={<Button look="text" onClick={() => setAdding(true)}>Add term</Button>}>
       <Problem>{error}</Problem>
       {store.terms.map((t) => (
-        <div key={t.id} className="flex items-center gap-3">
-          <div className="flex-1"><p>{termLabel(t)}</p><Muted>{prettyDate(t.startDate)} to {prettyDate(t.endDate)}</Muted></div>
+        <div key={t.id} className="flex flex-wrap items-center gap-x-3">
+          <div className="min-w-48 flex-1"><p>{termLabel(t)}</p><Muted>{prettyDate(t.startDate)} to {prettyDate(t.endDate)}</Muted>
+            <Muted>Exam sets: {store.assessmentsIn(t.id).map((a) => initials(a.name)).join(", ") || "none"}</Muted></div>
+          <Button look="text" onClick={() => setChoosing(t)}>Exam sets</Button>
           {t.current ? <span className="font-medium">Current</span>
             : <Button look="text" disabled={busy} onClick={() => act(async () => { await store.makeCurrent(t.id); say(`${termLabel(t)} is now the current term`); })}>Make current</Button>}
         </div>))}
       {adding && <AddTerm close={() => setAdding(false)} />}
+      {choosing && <ExamSetsDialog term={choosing} close={() => setChoosing(null)} />}
     </Section>
   );
 }
@@ -170,7 +201,7 @@ function AddTerm({ close }: { close: () => void }) {
           <Pick label="Term" value={number} change={setNumber} options={[["1", "Term 1"], ["2", "Term 2"], ["3", "Term 3"]]} />
           <Field label="Starts" kind="date" value={start} change={setStart} /><Field label="Ends" kind="date" value={end} change={setEnd} />
         </Two>
-        <Muted>The new term becomes the current one.</Muted>
+        <Muted>The new term becomes the current one. It starts with the last term&apos;s exam sets.</Muted>
       </Form>
     </Dialog>
   );

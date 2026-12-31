@@ -15,6 +15,8 @@ type Row = Base & { deleted: boolean };
 
 export type School = Base & {
   name: string; motto: string; address: string; phone: string; email: string; showPositions: boolean;
+  /** A small JPEG in base64, or empty. Missing from schools last saved before app 1.5.0. */
+  badge?: string;
   divisionOneMax: number; divisionTwoMax: number; divisionThreeMax: number; divisionFourMax: number;
 };
 export type Staff = Row & { name: string; phone: string; role: Role; pinHash: string; active: boolean };
@@ -29,6 +31,7 @@ export type Student = Row & {
   guardianRelation: string; notes: string; admittedOn: string; consentAt: number;
 };
 export type Attendance = Row & { studentId: string; classId: string; date: string; status: AttendanceStatus; takenBy: string };
+/** One is `deleted` when the school does not take that set in the term. Its marks are kept, for when it is chosen again. */
 export type Assessment = Row & { termId: string; name: string; maxMark: number; weight: number; sortOrder: number; locked: boolean };
 export type Mark = Row & {
   assessmentId: string; studentId: string; subjectId: string; classId: string; score: number; enteredBy: string;

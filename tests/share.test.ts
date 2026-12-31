@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { calculate, DEFAULT_BANDS } from "../src/lib/domain.ts";
 import { excel } from "../src/lib/excel.ts";
-import { columnWidths, drawReceipt, drawReportCard, drawTable, pdf, type Draw } from "../src/lib/pdf.ts";
+import { aboutPupil, columnWidths, drawReceipt, drawReportCard, drawTable, pdf, type Draw } from "../src/lib/pdf.ts";
 import type { ClassReport } from "../src/lib/school.ts";
 import { classResults, feeBalances, feeStatement, markSheet, pupilList, registerList, type Table } from "../src/lib/tables.ts";
 import type { Assessment, Charge, Payment, School, SchoolClass, Student, Subject, Term } from "../src/lib/types.ts";
@@ -75,6 +75,13 @@ test("fees leave out voided payments and add up", async () => {
 
 test("report cards and receipts are one page each", async () => {
   assert.equal(await pages("report", (c) => report.rows.forEach((r) => drawReportCard(c, school, report, r, undefined, today))), 2);
+  // The badge, no position, and a pupil with a mark missing.
+  const badge = readFileSync(new URL("./badge.jpg", import.meta.url)).toString("base64");
+  const others = [["badge", { ...school, badge }], ["plain", { ...school, showPositions: false }], ["damaged", { ...school, badge: "AAAA" }]] as const;
+  const mid: Assessment = { ...eot, id: "m", name: "Mid term", weight: 0 }, sets = { ...report, assessments: [mid, eot] };
+  for (const [name, x] of others) assert.equal(await pages(`report-${name}`, (c) => sets.rows.forEach((r) => drawReportCard(c, x, sets, r, undefined, today))), 2);
+  assert.deepEqual(aboutPupil(school, report, report.rows[0])[3], ["Position:", "1 out of 2"]);
+  assert.ok(!aboutPupil(others[1][1], report, report.rows[0]).some(([label]) => label === "Position:"));
   assert.equal(await pages("receipt", (c) => drawReceipt(c, school, a, "P5", term, payments[1], -50_000, today)), 1);
 });
 

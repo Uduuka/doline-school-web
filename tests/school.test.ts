@@ -1,6 +1,7 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { totalIn } from "../src/lib/domain.ts";
 import { byFee, unbilled } from "../src/lib/fees.ts";
 import { SchoolStore, UserError, newId } from "../src/lib/school.ts";
 import type { Frequency, Role, Student, Term } from "../src/lib/types.ts";
@@ -315,6 +316,39 @@ test("reports rank a class and keep the head's comment to the head", async () =>
   await s.saveComment(p5.id, { ...blank, classTeacher: "Very good" }, blank);
   assert.equal(s.classReport(s.term, p5).rows[0].comment.classTeacher, "Very good");
   assert.equal(s.classReport(s.term, p5).rows[0].comment.headteacher, "Promoted");
+});
+
+test("the school chooses its exam sets, and unticked ones keep their marks", async () => {
+  const { s } = await office(), p5 = classOf(s, "P5"), first = s.term, [bot, mid, eot] = s.assessmentsIn(first.id);
+  const a = await s.saveStudent(draft(s, "Auma"), true), subjects = s.subjectsIn("UPPER_PRIMARY");
+  for (const x of subjects) { await s.saveMarks(mid.id, p5.id, x.id, { [a.id]: 50 }); await s.saveMarks(eot.id, p5.id, x.id, { [a.id]: 91 }); }
+  for (const x of subjects.slice(1)) await s.saveMarks(bot.id, p5.id, x.id, { [a.id]: 40 });
+  const choose = (b: number | null, m: number | null, e: number | null) => s.chooseSets(first.id, { [bot.id]: b, [mid.id]: m, [eot.id]: e });
+  await refuses(choose(null, null, null), /at least one exam set/);
+  await refuses(choose(0, 0, null), /must count/);
+  await refuses(choose(0, NaN, null), /between 0 and 100/);
+  // One mark of the first set is missing, so it has no total.
+  const all = s.classReport(first, p5);
+  assert.deepEqual(all.assessments.map((x) => totalIn(all.rows[0].result, x.id)), [null, 200, 364]);
+  await choose(null, 100, null);
+  const one = s.classReport(first, p5);
+  assert.deepEqual([one.assessments.map((x) => x.id), one.rows[0].result.total], [[mid.id], 200]);
+  await refuses(s.saveMarks(eot.id, p5.id, subjects[0].id, { [a.id]: 10 }), /no longer exists/);
+  // The next term starts the same way.
+  await s.addTerm(first.year + 1, 1, `${first.year + 1}-02-01`, `${first.year + 1}-05-01`);
+  assert.deepEqual(s.assessmentsIn(s.term.id).map((x) => [x.name, x.weight]), [["Mid term", 100]]);
+  assert.equal(s.everyAssessmentIn(s.term.id).length, 3);
+  await choose(null, null, 100);
+  await s.refresh();
+  assert.equal(s.classReport(first, p5).rows[0].result.total, 364);
+  assert.deepEqual(s.assessmentsIn(s.term.id).map((x) => x.name), ["Mid term"]);
+});
+
+test("the largest badge fits in the school's row", async () => {
+  const { s } = await office(), badge = Buffer.alloc(10_500, 7).toString("base64");
+  await s.saveSchool({ ...s.school, badge, motto: "Strive to excel" }, s.school);
+  await s.refresh();
+  assert.equal(s.school.badge, badge);
 });
 
 test("ending access empties the page", async () => {
