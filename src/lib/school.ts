@@ -1,6 +1,6 @@
 import {
   bandsProblem, calculate, can, canEnterMarks, canSeeReports, canTakeRegister, classLabel, dayOf, DEFAULT_BANDS, DEFAULT_SUBJECTS,
-  divisionsOf, FREQUENCY, divisionsValid, LEVELS, levelOrder, METHODS, normalizePhone, prettyDate, ranked, ROLES, scaleOf, sectionOf, termLabel, ugx,
+  divisionsOf, FREQUENCY, divisionsValid, LEVELS, levelOrder, METHODS, normalizePhone, prettyDate, aggregated, ROLES, scaleOf, sectionOf, termLabel, ugx,
   type Band, type Permission, type StudentResult, type Teaching,
 } from "./domain.ts";
 import { hasOwn, inForce, often, startingIn, startTerm, toCopy, unbilled } from "./fees.ts";
@@ -113,7 +113,7 @@ export class SchoolStore {
     let fresh: typeof this.data | null = this.cursor === 0 ? new Map() : null;
     let cursor = this.cursor, access = this.access, touched = false;
     for (;;) {
-      const page: Page = await this.ask("pull_rows", { p_after: cursor, p_access: access, p_limit: 1000 });
+      const page: Page = await this.ask("pull_rows", { p_after: cursor, p_access: access, p_limit: 500 });
       if (page.reset) { fresh = new Map(); cursor = 0; access = null; continue; }
       const into = fresh ?? this.data;
       for (const r of page.rows) this.put(into, r.kind, r.id, r.data);
@@ -314,7 +314,7 @@ export class SchoolStore {
     const old = this.get("Subject", id);
     const last = Math.max(-1, ...this.subjectsIn(section).map((s) => s.sortOrder));
     const row: Subject = {
-      id, name: name.trim(), code: code.trim().toUpperCase(), section, counted: counted && ranked(section),
+      id, name: name.trim(), code: code.trim().toUpperCase(), section, counted: counted && aggregated(section),
       sortOrder: old?.sortOrder ?? last + 1, updatedAt: this.stamp(old), deleted: false,
     };
     await this.send([{ kind: "Subject", data: row }], `Saved subject ${row.name}`);

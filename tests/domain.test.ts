@@ -42,9 +42,9 @@ test("weights and different maximums", () => {
   assert.equal(d.finalMark([{ ...mid, weight: 0 }], { mid: 30 }), null);
   assert.equal(d.finalMark([{ id: "x", maxMark: 200, weight: 100 }], { x: 179 }), 90);
 });
-test("nursery has no ranking, and an aggregate needs exactly four subjects", () => {
-  const [n] = report({ a: [90, 90, 90, 90] }, "NURSERY");
-  assert.deepEqual([n.position, n.aggregate, n.total], [null, null, null]);
+test("nursery is ranked on every subject without an aggregate, which needs exactly four", () => {
+  const [n] = report({ a: [90, 90, 90, 90], b: [95, 90, 90, 90] }, "NURSERY", subjects.map((x) => ({ ...x, counted: false })));
+  assert.deepEqual([n.total, n.average, n.position, n.aggregate, n.division], [360, 90, 2, null, null]);
   const [three] = report({ a: [90, 90, 90] }, "UPPER_PRIMARY", subjects.slice(0, 3));
   assert.deepEqual([three.aggregate, three.total], [null, 270]);
 });

@@ -344,11 +344,15 @@ test("the school chooses its exam sets, and unticked ones keep their marks", asy
   assert.deepEqual(s.assessmentsIn(s.term.id).map((x) => x.name), ["Mid term"]);
 });
 
-test("the largest badge fits in the school's row", async () => {
+test("the largest badge and photo fit in their rows", async () => {
   const { s } = await office(), badge = Buffer.alloc(10_500, 7).toString("base64");
   await s.saveSchool({ ...s.school, badge, motto: "Strive to excel" }, s.school);
   await s.refresh();
   assert.equal(s.school.badge, badge);
+  const p = await s.saveStudent(draft(s, "Okello"), true), photo = Buffer.alloc(6_000, 7).toString("base64");
+  await s.saveStudent({ ...p, photo, notes: "x".repeat(2000) }, false, p);
+  await s.refresh();
+  assert.equal(s.get("Student", p.id)!.photo, photo);
 });
 
 test("ending access empties the page", async () => {

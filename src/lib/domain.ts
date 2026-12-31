@@ -43,7 +43,8 @@ export const SECTIONS: Record<Section, string> = {
   NURSERY: "Nursery", LOWER_PRIMARY: "Lower primary (P1-P3)", UPPER_PRIMARY: "Upper primary (P4-P7)",
 };
 /** Nursery reports describe progress; they carry no aggregate, division or position. */
-export const ranked = (section: Section) => section !== "NURSERY";
+/** Nursery has no aggregate or division, and all its subjects count to the total. */
+export const aggregated = (section: Section) => section !== "NURSERY";
 
 export const LEVELS: { id: Level; label: string; section: Section }[] = [
   { id: "BABY", label: "Baby", section: "NURSERY" }, { id: "MIDDLE", label: "Middle", section: "NURSERY" },
@@ -173,12 +174,12 @@ export function calculate(
         if (score !== undefined) scores[a.id] = score;
       }
       const final = finalMark(assessments, scores);
-      return { subject, scores, finalMark: final, grade: final === null ? null : gradeFor(bands, final) };
+      return { subject: aggregated(section) ? subject : { ...subject, counted: true }, scores, finalMark: final, grade: final === null ? null : gradeFor(bands, final) };
     });
     const counted = rows.filter((r) => r.subject.counted);
-    const complete = ranked(section) && counted.length > 0 && counted.every((r) => r.finalMark !== null);
+    const complete = counted.length > 0 && counted.every((r) => r.finalMark !== null);
     const total = complete ? counted.reduce((n, r) => n + r.finalMark!, 0) : null;
-    const aggregate = complete && counted.length === AGGREGATE_SUBJECTS ? counted.reduce((n, r) => n + (r.grade?.points ?? 0), 0) : null;
+    const aggregate = complete && aggregated(section) && counted.length === AGGREGATE_SUBJECTS ? counted.reduce((n, r) => n + (r.grade?.points ?? 0), 0) : null;
     return {
       studentId, subjects: rows, total, average: total === null ? null : roundHalfUp(total / counted.length), aggregate,
       division: aggregate === null ? null : divisionFor(divisions, aggregate), position: null, classSize: studentIds.length,
