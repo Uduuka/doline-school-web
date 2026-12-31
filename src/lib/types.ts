@@ -34,7 +34,14 @@ export type Mark = Row & {
   assessmentId: string; studentId: string; subjectId: string; classId: string; score: number; enteredBy: string;
 };
 export type ReportComment = Base & { classTeacher: string; headteacher: string };
-export type FeeItem = Row & { termId: string; name: string; amount: number; classId: string | null; residence: Residence | null };
+export type Frequency = "TERM" | "EXTRA" | "YEAR" | "ONCE";
+export type FeeItem = Row & {
+  termId: string; name: string; amount: number; classId: string | null; residence: Residence | null;
+  /** Missing on fees from before version 1.4.0, which are paid every term by all pupils. */
+  frequency?: Frequency; newOnly?: boolean;
+  /** Holds the term in place of termId, which is then empty; see startingIn in lib/fees.ts. */
+  sinceTermId?: string | null;
+};
 export type Charge = Row & {
   studentId: string; termId: string; feeItemId: string | null; description: string; amount: number; createdBy: string; createdAt: number;
 };

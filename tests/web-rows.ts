@@ -24,6 +24,7 @@ const comment = { id: `${s.term.id}|${a.id}`, classTeacher: "", headteacher: "",
 await s.saveComment(c.id, { ...comment, classTeacher: "Good" }, comment);
 await s.addFee(newId(), s.term.id, "Tuition", 350_000, [], null);
 await s.addFee(newId(), s.term.id, "Boarding", 400_000, [c.id], "BOARDING");
+await s.addFee(newId(), s.term.id, "Uniform", 80_000, [], null, "ONCE", true);
 await s.giveDiscount(newId(), a, s.term.id, 50_000, "Sibling");
 for (const method of ["CASH", "BANK", "MTN", "AIRTEL", "SCHOOLPAY"] as const) await s.recordPayment(newId(), a, s.term.id, 1000, method, "R1", "", s.today());
 await s.voidPayment(s.all("Payment")[0], "Test");

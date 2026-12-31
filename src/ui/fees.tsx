@@ -1,11 +1,11 @@
 "use client";
 import { useCallback, useState } from "react";
-import { classLabel, grouped, METHODS, parseAmount, prettyDate, RESIDENCE, termLabel, ugx } from "@/lib/domain";
-import { byFee, totalFor } from "@/lib/fees";
+import { classLabel, grouped, METHODS, parseAmount, prettyDate, FREQUENCY, RESIDENCE, termLabel, ugx } from "@/lib/domain";
+import { byFee, forEveryone, hasOwn, inForce, often, startTerm, toCopy, totalFor } from "@/lib/fees";
 import { newId, UserError } from "@/lib/school";
 import { drawReceipt } from "@/lib/pdf";
 import { feeBalances, feeStatement } from "@/lib/tables";
-import type { FeeItem, Payment, PaymentMethod, Residence, Student } from "@/lib/types";
+import type { FeeItem, Frequency, Payment, PaymentMethod, Residence, Student } from "@/lib/types";
 import { Button, Chip, Dialog, Empty, Field, Form, go, Muted, optionsOf, Page, Pick, Problem, rowLink, Rows, Section, Toggle, Two, useAct, useSay, useStore } from "./kit";
 import { PrintView, Receipt } from "./print";
 import { fullName, matches } from "./pupils";
@@ -33,7 +33,7 @@ function FeesList() {
         [classId ? store.className(classId) : "All classes", owing && "owing only", search.trim() && `matching "${search.trim()}"`].filter(Boolean).join(", "), store.today())} />
       <Button look="outline" onClick={() => go("fees/term")}>Fees structure</Button>
     </>}>
-      {store.can("MANAGE_FEES") && !store.all("FeeItem").some((f) => f.termId === store.term.id) && (
+      {store.can("MANAGE_FEES") && !store.all("FeeItem").some((f) => startTerm(f) === store.term.id) && (
         <Section title={`Set the fees for ${termLabel(store.term)}`}>
           <p>Say what the school charges, and each pupil&apos;s balance is worked out for you as they pay.</p>
           <div><Button onClick={() => go("fees/term")}>Set fees</Button></div>
@@ -67,34 +67,37 @@ function FeesStructure() {
   const [open, setOpen] = useState<"add" | { change: FeeItem } | { remove: FeeItem } | null>(null);
   const term = store.term, manage = store.can("MANAGE_FEES"), every = store.all("FeeItem"), close = () => setOpen(null);
   const order = new Map(store.classes.map((c, i) => [c.id, i])), place = (f: FeeItem) => (f.classId ? order.get(f.classId) ?? -1 : -1);
-  const fees = every.filter((f) => f.termId === term.id).sort((a, b) => a.name.localeCompare(b.name) || place(a) - place(b));
+  const fees = every.filter((f) => inForce(f, term, store.terms)).sort((a, b) => a.name.localeCompare(b.name) || place(a) - place(b));
   // The newest earlier term with fees; terms come newest first.
-  const last = store.terms.find((t) => t.startDate < term.startDate && every.some((f) => f.termId === t.id));
+  const last = store.terms.find((t) => t.startDate < term.startDate && toCopy(every, t, term, store.terms).length > 0);
   return (
     <Page title="Fees structure" back="fees" actions={manage && <Button onClick={() => setOpen("add")}>Add fee</Button>}>
-      <Muted>{termLabel(term)}. Pupils owe these fees at once, and so does anyone who joins, changes class or moves between day and boarding.</Muted>
+      <Muted>{termLabel(term)}. Pupils owe these fees at once. Anyone who joins, changes class or moves between day and boarding is charged what they should pay.</Muted>
       {store.today() > term.endDate && <p>{termLabel(term)} ended on {prettyDate(term.endDate)}. Pupils who join now are not charged for it. Add the next term under Settings, Terms, to set its fees.</p>}
       <Problem>{error}</Problem>
       {!fees.length && <Empty>No fees set for this term.</Empty>}
-      {!fees.length && manage && last && (
+      {manage && last && !hasOwn(every, term) && (
         <div className="text-center"><Button disabled={busy} onClick={() => act(async () => { await store.copyFees(last, term); say("Fees copied"); })}>{busy ? "Please wait..." : `Copy fees from ${termLabel(last)}`}</Button></div>
       )}
-      {fees.length > 0 && <Rows>{fees.map((f) => (
+      {(Object.keys(FREQUENCY) as Frequency[]).map((kind) => [kind, fees.filter((f) => often(f) === kind)] as const).filter(([, list]) => list.length).map(([kind, list]) => (
+      <section key={kind}><h2 className="mb-2 font-medium">{FREQUENCY[kind]}</h2><Rows>{list.map((f) => (
         <div key={f.id} className="flex flex-wrap items-center gap-x-3 px-4 py-3">
           <span className="min-w-40 flex-1"><span className="block break-words">{f.name}</span>
-            <span className="text-sm text-muted">{f.classId ? store.className(f.classId) : "All classes"}, {f.residence ? RESIDENCE[f.residence] : "Day and boarding"}</span></span>
+            <span className="text-sm text-muted">{[f.classId ? store.className(f.classId) : "All classes", f.residence ? RESIDENCE[f.residence] : "Day and boarding", f.newOnly && "New pupils only",
+              startTerm(f) !== term.id && `Since ${termLabel(store.get("Term", startTerm(f))!)}`].filter(Boolean).join(", ")}</span></span>
           <span>{ugx(f.amount)}</span>
           {manage && <span><Button look="text" aria-label={`Change ${f.name}`} onClick={() => setOpen({ change: f })}>Change</Button>
             <Button look="text" aria-label={`Remove ${f.name}`} onClick={() => setOpen({ remove: f })}>Remove</Button></span>}
-        </div>))}</Rows>}
-      {fees.length > 0 && (
-        <Section title="What a pupil pays">
+        </div>))}</Rows></section>))}
+      {fees.some(forEveryone) && (
+        <Section title="What every pupil pays this term">
           <table className="w-full text-left">
             <thead><tr className="text-sm text-muted">{["Class", "Day", "Boarding"].map((h) => <th key={h} className="py-1 font-medium">{h}</th>)}</tr></thead>
             <tbody>{store.classes.map((c) => (
               <tr key={c.id} className="border-t border-line"><td className="py-2">{classLabel(c)}</td>
                 <td>{grouped(totalFor(fees, c.id, "DAY"))}</td><td>{grouped(totalFor(fees, c.id, "BOARDING"))}</td></tr>))}</tbody>
           </table>
+          {!fees.every(forEveryone) && <Muted>Fees paid yearly, paid once or for new pupils only are on top of this.</Muted>}
         </Section>
       )}
       {open === "add" && <AddFee close={close} />}
@@ -102,7 +105,7 @@ function FeesStructure() {
       {open && open !== "add" && "remove" in open && (
         <Dialog title={`Remove ${open.remove.name}?`} close={close}>
           <Form label="Remove fee" look="bad" cancel={close} save={async () => { await store.removeFee(open.remove); say("Fee removed"); close(); }}>
-            <p>{ugx(open.remove.amount)} comes off the balance of every pupil charged this fee. Payments already made stay, as credit if need be.</p>
+            <p>{ugx(open.remove.amount)} comes off the balance of every pupil charged this fee{often(open.remove) === "ONCE" && " this term, and no one else will pay it"}. Payments already made stay, as credit if need be.</p>
           </Form>
         </Dialog>
       )}
@@ -115,23 +118,45 @@ function amountOf(text: string) {
   if (!value) throw new UserError("Enter an amount in whole shillings.");
   return value;
 }
-const Amount = ({ value, change, label = "Amount (UGX)" }: { value: string; change: (v: string) => void; label?: string }) => {
+const Amount = ({ value, change }: { value: string; change: (v: string) => void }) => {
   const read = parseAmount(value);
-  return <Field label={label} kind="number" value={value} change={change} note={read ? ugx(read) : undefined} />;
+  return <Field label="Amount (UGX)" kind="number" value={value} change={change} note={read ? ugx(read) : undefined} />;
 };
+
+/** How often a fee is paid, and by whom. */
+function WhenPaid({ kind, newOnly, change }: { kind: Frequency; newOnly: boolean; change: (kind: Frequency, newOnly: boolean) => void }) {
+  const { term } = useStore(), label = termLabel(term);
+  const about: Record<Frequency, string> = {
+    TERM: `Charged for ${label}, and copied with the other fees when the next term starts.`,
+    EXTRA: `Charged for ${label} only, for something that comes up during the term.`,
+    YEAR: `Charged once in ${term.year}. Pupils who join later in the year pay it when they join.`,
+    ONCE: "Each pupil pays it once, even after changing class. Those who join later pay it when they join.",
+  };
+  return (
+    <>
+      {/* Pupils already here have mostly paid a once-only fee before the school started using this. */}
+      <Pick label="How often it is paid" value={kind} options={optionsOf(FREQUENCY)} change={(v) => change(v as Frequency, v === "ONCE")} />
+      <Muted>{about[kind]}</Muted>
+      <Pick label="Who pays it" value={newOnly ? "new" : "all"} options={[["all", "All pupils"], ["new", "New pupils only"]]} change={(v) => change(kind, v === "new")} />
+      {newOnly && <Muted>New means admitted since the last term ended. You can correct the date admitted on a pupil&apos;s page.</Muted>}
+    </>
+  );
+}
 
 function AddFee({ close }: { close: () => void }) {
   const store = useStore(), say = useSay(), [id] = useState(newId);
   const [name, setName] = useState(""), [amount, setAmount] = useState(""), [chosen, setChosen] = useState<string[]>([]), [residence, setResidence] = useState("");
+  const [kind, setKind] = useState<Frequency>("TERM"), [newOnly, setNewOnly] = useState(false);
   return (
     <Dialog title="Add fee" close={close}>
       <Form label="Add fee" cancel={close} save={async () => {
-        await store.addFee(id, store.term.id, name, amountOf(amount), chosen, (residence || null) as Residence | null);
+        await store.addFee(id, store.term.id, name, amountOf(amount), chosen, (residence || null) as Residence | null, kind, newOnly);
         say("Fee added"); close();
       }}>
         <Field label="What it is for, such as Tuition" value={name} change={setName} />
-        <Amount label="Amount for the term (UGX)" value={amount} change={setAmount} />
-        <Pick label="Pupils" value={residence} change={setResidence} options={[["", "Day and boarding"], ...optionsOf(RESIDENCE)]} />
+        <Amount value={amount} change={setAmount} />
+        <WhenPaid kind={kind} newOnly={newOnly} change={(k, n) => { setKind(k); setNewOnly(n); }} />
+        <Pick label="Day or boarding" value={residence} change={setResidence} options={[["", "Day and boarding"], ...optionsOf(RESIDENCE)]} />
         <div role="group" aria-label="Classes that pay this amount" className="flex flex-col gap-2">
           <Muted>Classes that pay this amount</Muted>
           <div className="flex flex-wrap gap-2">
@@ -147,12 +172,14 @@ function AddFee({ close }: { close: () => void }) {
 
 function ChangeFee({ fee, close }: { fee: FeeItem; close: () => void }) {
   const store = useStore(), say = useSay(), [name, setName] = useState(fee.name), [amount, setAmount] = useState(grouped(fee.amount));
+  const [kind, setKind] = useState(often(fee)), [newOnly, setNewOnly] = useState(!!fee.newOnly);
   return (
     <Dialog title="Change fee" close={close}>
-      <Form label="Save" cancel={close} save={async () => { await store.changeFee(fee, name, amountOf(amount)); say("Fee changed"); close(); }}>
+      <Form label="Save" cancel={close} save={async () => { await store.changeFee(fee, name, amountOf(amount), kind, newOnly); say("Fee changed"); close(); }}>
         <Field label="What it is for" value={name} change={setName} />
         <Amount value={amount} change={setAmount} />
-        <Muted>The balance of every pupil charged this fee changes to match.</Muted>
+        {startTerm(fee) === store.term.id && <WhenPaid kind={kind} newOnly={newOnly} change={(k, n) => { setKind(k); setNewOnly(n); }} />}
+        <Muted>{kind === "ONCE" ? "Balances of pupils charged this term change to match. What was charged in earlier terms stays." : "The balance of every pupil charged this fee changes to match."}</Muted>
       </Form>
     </Dialog>
   );
