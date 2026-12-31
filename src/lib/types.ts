@@ -29,6 +29,8 @@ export type Student = Row & {
   admissionNo: string; firstName: string; lastName: string; gender: "FEMALE" | "MALE"; dateOfBirth: string | null;
   classId: string; residence: Residence; lin: string; status: StudentStatus; guardianName: string; guardianPhone: string;
   guardianRelation: string; notes: string; admittedOn: string; consentAt: number;
+  /** A small JPEG in base64. Rows from before 1.6.0 lack it. */
+  photo?: string;
 };
 export type Attendance = Row & { studentId: string; classId: string; date: string; status: AttendanceStatus; takenBy: string };
 /** One is `deleted` when the school does not take that set in the term. Its marks are kept, for when it is chosen again. */

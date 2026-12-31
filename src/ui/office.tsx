@@ -1,12 +1,12 @@
 "use client";
-import { useRef, useState } from "react";
-import { badgeUrl, shrinkBadge } from "@/lib/badge";
+import { useState } from "react";
 import { signOut } from "@/lib/cloud";
-import { classLabel, divisionsOf, initials, LEVELS, prettyDate, prettyTime, ranked, ROLES, sectionOf, SECTIONS, termLabel, type Permission } from "@/lib/domain";
+import { aggregated, classLabel, divisionsOf, initials, LEVELS, prettyDate, prettyTime, ROLES, sectionOf, SECTIONS, termLabel, type Permission } from "@/lib/domain";
 import { newId, UserError } from "@/lib/school";
 import type { Level, Role, Scale, School, SchoolClass, Section as SchoolSection, Staff, Subject, Term } from "@/lib/types";
 import { ExamSetsDialog } from "./classes";
 import { Button, Chip, Dialog, Empty, Field, Form, go, goSaved, mayLeave, Muted, optionsOf, Page, Pick, Problem, rowLink, Rows, Section, Toggle, Two, useAct, useSay, useStore, useUnsaved } from "./kit";
+import { PicturePicker } from "./picture";
 
 type Account = { id: string; email: string | null };
 
@@ -139,34 +139,11 @@ function SchoolSettings() {
         <Field label="Address" value={d.address} change={set("address")} />
         <Two><Field label="Phone" kind="tel" value={d.phone} change={set("phone")} /><Field label="Email" kind="email" value={d.email} change={set("email")} /></Two>
         <h3 className="font-semibold">Report cards</h3>
-        <BadgePicker badge={d.badge ?? ""} change={set("badge")} />
+        <PicturePicker title="School badge" name="badge" use="BADGE" data={d.badge ?? ""} change={set("badge")}
+          note={d.badge ? "Printed at the top of every report card." : "Choose a picture to print it at the top of every report card."} />
         <Toggle label="Show the pupil's position on report cards" on={d.showPositions} change={set("showPositions")} />
       </Form>
     </Section>
-  );
-}
-
-function BadgePicker({ badge, change }: { badge: string; change: (badge: string) => void }) {
-  const { busy, error, act } = useAct(), input = useRef<HTMLInputElement>(null);
-  const read = (file: File) => act(async () => {
-    const small = await shrinkBadge(file);
-    if (!small) throw new UserError("That picture could not be used. Choose a PNG or JPG file.");
-    change(small);
-  });
-  return (
-    <div className="flex items-center gap-4">
-      {/* eslint-disable-next-line @next/next/no-img-element -- it is part of the school's own record */}
-      {badge && <img src={badgeUrl(badge)} alt="The school badge" className="size-20 shrink-0 object-contain" />}
-      <div className="min-w-0">
-        <p>School badge</p>
-        <Muted>{badge ? "Printed at the top of every report card." : "Choose a picture to print it at the top of every report card."}</Muted>
-        <input ref={input} type="file" accept="image/*" hidden aria-label="Badge picture"
-          onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) read(file); }} />
-        <Button look="text" className="-ml-3" disabled={busy} onClick={() => input.current!.click()}>{badge ? "Change badge" : "Choose badge"}</Button>
-        {badge && <Button look="text" disabled={busy} onClick={() => change("")}>Remove badge</Button>}
-        <Problem>{error}</Problem>
-      </div>
-    </div>
   );
 }
 
@@ -246,9 +223,9 @@ function SubjectSettings() {
         <Section key={section} title={label} action={<Button look="text" onClick={() => setOpen({ section })}>Add subject</Button>}>
           <div className="divide-y divide-line">{list.map((s) => (
             <button key={s.id} type="button" onClick={() => setOpen({ section, old: s })} className="flex w-full justify-between gap-3 py-2.5 text-left hover:bg-ground">
-              <span>{s.name}</span>{ranked(section) && <span className="text-sm text-muted">{s.counted ? "Counts to aggregate" : "Not counted"}</span>}
+              <span>{s.name}</span>{aggregated(section) && <span className="text-sm text-muted">{s.counted ? "Counts to aggregate" : "Not counted"}</span>}
             </button>))}</div>
-          {ranked(section) && list.length > 0 && counted !== 4 && <p className="text-sm font-medium text-bad">{counted} subjects count. Aggregates and divisions need exactly 4.</p>}
+          {aggregated(section) && list.length > 0 && counted !== 4 && <p className="text-sm font-medium text-bad">{counted} subjects count. Aggregates and divisions need exactly 4.</p>}
         </Section>);
     })}
     {open && <SubjectDialog section={open.section} old={open.old} close={() => setOpen(null)} />}
@@ -263,7 +240,7 @@ function SubjectDialog({ section, old, close }: { section: SchoolSection; old?: 
       <Form label="Save" cancel={close} save={async () => { await store.saveSubject(id, name, code, section, counted); say("Subject saved"); close(); }}>
         <Muted>{SECTIONS[section]}</Muted>
         <Field label="Name" value={name} change={setName} /><Field label="Short code" value={code} change={setCode} />
-        {ranked(section) && <Toggle label="Counts to the total and aggregate" on={counted} change={setCounted} />}
+        {aggregated(section) && <Toggle label="Counts to the total and aggregate" on={counted} change={setCounted} />}
         {old && <div><Button look="text" disabled={remove.busy} onClick={() => remove.act(async () => { await store.deleteSubject(old); say("Subject removed"); close(); })}>Remove from report cards</Button><Problem>{remove.error}</Problem></div>}
       </Form>
     </Dialog>

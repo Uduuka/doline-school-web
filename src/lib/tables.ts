@@ -1,5 +1,5 @@
 // The lists that can be shared, the same as the apps' print/Lists.kt. Change both together.
-import { ATTENDANCE, classLabel, dayOf, GENDER, METHODS, prettyDate, ranked, RESIDENCE, termLabel } from "./domain.ts";
+import { ATTENDANCE, classLabel, dayOf, GENDER, METHODS, prettyDate, RESIDENCE, termLabel } from "./domain.ts";
 import type { ClassReport } from "./school.ts";
 import type { Assessment, AttendanceStatus, Charge, Payment, School, SchoolClass, Student, Subject, Term } from "./types.ts";
 
@@ -34,18 +34,18 @@ export const markSheet = (c: SchoolClass, subject: Subject, a: Assessment, term:
 });
 
 export function classResults(school: School, r: ClassReport): Table {
-  const rank = ranked(r.section), positions = rank && school.showPositions;
+  const positions = school.showPositions;
   // Only a class with four counted subjects has aggregates.
   const aggregates = r.rows.some((x) => x.result.aggregate !== null);
   return {
     title: `Results ${r.className}`, about: `${termLabel(r.term)}, ${counted(r.rows.length)}`,
     columns: [
       ...(positions ? ["Position"] : []), "Admission no", "Name", ...(r.rows[0]?.result.subjects ?? []).flatMap((x) => [x.subject.name, "Grade"]),
-      ...(rank ? ["Total", "Average"] : []), ...(aggregates ? ["Aggregate", "Division"] : []), "Days attended", "Days recorded",
+      "Total", "Average", ...(aggregates ? ["Aggregate", "Division"] : []), "Days attended", "Days recorded",
     ],
     rows: r.rows.map(({ student: s, result: x, daysPresent, daysRecorded }) => [
       ...(positions ? [x.position] : []), s.admissionNo, nameOf(s), ...x.subjects.flatMap((y): Cell[] => [y.finalMark, y.grade?.label ?? null]),
-      ...(rank ? [x.total, x.average] : []), ...(aggregates ? [x.aggregate, x.division] : []), daysPresent, daysRecorded,
+      x.total, x.average, ...(aggregates ? [x.aggregate, x.division] : []), daysPresent, daysRecorded,
     ]),
   };
 }

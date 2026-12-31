@@ -13,7 +13,7 @@ await s.sendSetup({ name: "Web", phone: "", address: "", sections: ["NURSERY", "
 const c = s.classes[7], subject = s.subjectsIn("UPPER_PRIMARY")[0], end = s.assessmentsIn(s.term.id)[2];
 const pupil = (lastName: string, dateOfBirth: string | null) => s.saveStudent({
   id: newId(), admissionNo: s.suggestAdmissionNo(), firstName: "Web", lastName, gender: "MALE", dateOfBirth, classId: c.id, residence: "BOARDING", lin: "",
-  status: "ACTIVE", guardianName: "Parent", guardianPhone: "0772123456", guardianRelation: "", notes: "", admittedOn: s.today(), consentAt: 0, updatedAt: 0, deleted: false,
+  status: "ACTIVE", guardianName: "Parent", guardianPhone: "0772123456", guardianRelation: "", notes: "", admittedOn: s.today(), consentAt: 0, photo: "", updatedAt: 0, deleted: false,
 }, true);
 const a = await pupil("Dated", "2016-03-14"), b = await pupil("Undated", null);
 await s.saveStaff(newId(), "Tom", "", "TEACHER", true, "1111", new Set([`${c.id}|${subject.id}`]));
