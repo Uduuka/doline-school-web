@@ -77,6 +77,8 @@ test("report cards and receipts are one page each", async () => {
   assert.equal(await pages("report", (c) => report.rows.forEach((r) => drawReportCard(c, school, report, r, undefined, today))), 2);
   // The badge, no position, and a pupil with a mark missing.
   const badge = readFileSync(new URL("./badge.jpg", import.meta.url)).toString("base64");
+  const photo = { ...report, rows: report.rows.map((r, i) => (i ? r : { ...r, student: { ...r.student, photo: badge } })) };
+  assert.equal(await pages("report-photo", (c) => photo.rows.forEach((r) => drawReportCard(c, { ...school, badge }, photo, r, undefined, today))), 2);
   const others = [["badge", { ...school, badge }], ["plain", { ...school, showPositions: false }], ["damaged", { ...school, badge: "AAAA" }]] as const;
   const mid: Assessment = { ...eot, id: "m", name: "Mid term", weight: 0 }, sets = { ...report, assessments: [mid, eot] };
   for (const [name, x] of others) assert.equal(await pages(`report-${name}`, (c) => sets.rows.forEach((r) => drawReportCard(c, x, sets, r, undefined, today))), 2);

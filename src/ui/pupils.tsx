@@ -6,6 +6,7 @@ import type { AttendanceStatus, Residence, Student, StudentStatus } from "@/lib/
 import { pupilList } from "@/lib/tables";
 import { FeesSection } from "./fees";
 import { Button, Empty, Field, Form, go, goSaved, Muted, optionsOf, Page, Pick, rowLink, Rows, Section, Toggle, Two, useSay, useStore, useUnsaved } from "./kit";
+import { Picture, PicturePicker } from "./picture";
 import { ShareButton } from "./share";
 
 export const fullName = (s: Student) => `${s.lastName} ${s.firstName}`;
@@ -69,6 +70,8 @@ function PupilForm({ old }: { old?: Student }) {
         goSaved(`pupils/${saved.id}`);
       }}>
         <Section title="Pupil">
+          <PicturePicker title="Photo (optional)" name="photo" use="PHOTO" data={d.photo ?? ""} change={set("photo")}
+            note="Printed on the report card. Add one only if the parent or guardian agrees." />
           <Two>
             <Field label="Surname" value={d.lastName} change={set("lastName")} /><Field label="Other names" value={d.firstName} change={set("firstName")} />
             <Pick label="Sex" value={d.gender} change={(v) => set("gender")(v as Student["gender"])} options={optionsOf(GENDER)} />
@@ -102,7 +105,7 @@ function PupilPage({ s }: { s: Student }) {
   ].filter(([, value]) => value);
   return (
     <Page title={fullName(s)} back="pupils" actions={store.can("MANAGE_STUDENTS") && <Button look="outline" onClick={() => go(`pupils/${s.id}/edit`)}>Edit</Button>}>
-      <Section title="Details"><Facts rows={facts as [string, string][]} /></Section>
+      <Section title="Details">{s.photo && <Picture data={s.photo} alt={`Photo of ${fullName(s)}`} className="h-32 w-26" />}<Facts rows={facts as [string, string][]} /></Section>
       {store.can("VIEW_FEES") && <FeesSection s={s} />}
       {days.length > 0 && (
         <Section title={`Attendance, ${termLabel(term)}`}>

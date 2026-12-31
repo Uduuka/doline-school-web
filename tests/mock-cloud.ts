@@ -46,6 +46,9 @@ const p5 = s.classes.find((c) => c.level === "P5")!, five = pupils.slice(0, 5);
 for (const [k, set] of s.assessmentsIn(s.term.id).entries()) for (const [n, subject] of s.subjectsIn("UPPER_PRIMARY").entries()) {
   await s.saveMarks(set.id, p5.id, subject.id, Object.fromEntries(five.slice(0, n === 3 ? 4 : 5).map((p, i) => [p.id, 84 + k * 5 - i * 9 - n * 3])));
 }
+// Baby class has one set only, as a school just starting would.
+const baby = s.classes.find((c) => c.level === "BABY")!;
+for (const [n, subject] of s.subjectsIn("NURSERY").entries()) await s.saveMarks(s.assessmentsIn(s.term.id).at(-1)!.id, baby.id, subject.id, { [pupils[7].id]: 90 - n });
 await s.addFee(newId(), s.term.id, "Tuition", 350_000, [], null);
 await s.addFee(newId(), s.term.id, "Boarding", 400_000, [], "BOARDING");
 await s.addFee(newId(), s.term.id, "Development", 50_000, [], null, "YEAR");
