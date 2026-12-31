@@ -47,6 +47,7 @@ for (const [n, subject] of s.subjectsIn("UPPER_PRIMARY").slice(0, 3).entries()) 
 }
 await s.addFee(newId(), s.term.id, "Tuition", 350_000, [], null);
 await s.addFee(newId(), s.term.id, "Boarding", 400_000, [], "BOARDING");
+await s.addFee(newId(), s.term.id, "Development", 50_000, [], null, "YEAR");
 
 const errors: Record<string, number> = { DS001: 400, DS002: 400, DS003: 400 };
 createServer(async (req, res) => {

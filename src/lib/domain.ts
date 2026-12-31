@@ -1,7 +1,7 @@
 // The same rules as the apps' domain/ folder (Access.kt, Curriculum.kt, Grading.kt, Text.kt).
 // Change both together; tests/domain.test.ts repeats the apps' own test cases.
 import type {
-  AttendanceStatus, Level, PaymentMethod, Residence, Role, Scale, School, SchoolClass, Section, StudentStatus, Term,
+  AttendanceStatus, Frequency, Level, PaymentMethod, Residence, Role, Scale, School, SchoolClass, Section, StudentStatus, Term,
 } from "./types.ts";
 
 // --- Roles ---
@@ -76,6 +76,7 @@ export const DEFAULT_SUBJECTS = [
 ];
 
 export const ATTENDANCE: Record<AttendanceStatus, string> = { PRESENT: "Present", LATE: "Late", ABSENT: "Absent", EXCUSED: "Excused" };
+export const FREQUENCY: Record<Frequency, string> = { TERM: "Every term", EXTRA: "This term only", YEAR: "Once a year", ONCE: "Once only" };
 export const RESIDENCE: Record<Residence, string> = { DAY: "Day", BOARDING: "Boarding" };
 export const STATUS: Record<StudentStatus, string> = { ACTIVE: "Active", LEFT: "Left", COMPLETED: "Completed" };
 export const GENDER = { FEMALE: "Female", MALE: "Male" } as const;

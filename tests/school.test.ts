@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { byFee, unbilled } from "../src/lib/fees.ts";
 import { SchoolStore, UserError, newId } from "../src/lib/school.ts";
-import type { Role, Student } from "../src/lib/types.ts";
+import type { Frequency, Role, Student, Term } from "../src/lib/types.ts";
 import { hashPin } from "../src/lib/pin.ts";
 import { callAs, start, type Line } from "./cloud.ts";
 
@@ -203,10 +203,10 @@ test("a new term starts from the last one's fees, and a term that is over is not
   await s.addFee(newId(), old.id, "P6 trip", 50_000, [classOf(s, "P6").id], null);
   await s.recordPayment(newId(), p, old.id, 250_000, "CASH", "", "", s.today());
   const items = s.all("FeeItem"), moved = [{ ...p, classId: classOf(s, "P6").id }, { ...p, id: "new" }], over = { ...old, endDate: "2020-04-30" };
-  assert.deepEqual(unbilled(over, items, moved, s.all("Charge"), s.today(), "", 1), []);
+  assert.deepEqual(unbilled(over, [over], items, moved, s.all("Charge"), s.today(), "", 1), []);
   const raised = items.map((f) => ({ ...f, amount: f.amount + 1 })), only = new Set(items.map((f) => f.id));
-  assert.deepEqual(unbilled(over, raised, moved, s.all("Charge"), s.today(), "", 1, only).map((c) => [c.studentId, c.amount]), [[p.id, 1]]);
-  const added = { ...items[0], id: "f", classId: null }, set = unbilled(over, [added], moved, [], s.today(), "", 1, new Set(["f"]), true);
+  assert.deepEqual(unbilled(over, [over], raised, moved, s.all("Charge"), s.today(), "", 1, only).map((c) => [c.studentId, c.amount]), [[p.id, 1]]);
+  const added = { ...items[0], id: "f", classId: null }, set = unbilled(over, [over], [added], moved, [], s.today(), "", 1, new Set(["f"]), true);
   assert.deepEqual(set.map((c) => c.studentId), [p.id, "new"]);
 
   const year = old.year + 1;
@@ -215,6 +215,66 @@ test("a new term starts from the last one's fees, and a term that is over is not
   await s.copyFees(old, s.term);
   assert.equal(s.balances().get(p.id), 350_000);
   await refuses(s.copyFees(old, s.term), /already has fees/);
+});
+
+test("yearly, once-only, extra and new pupils' fees", async () => {
+  const { s, again } = await office(), y = s.term.year + 1, due = (p: Student, by = s) => by.balances().get(p.id) ?? 0;
+  // The setup's term must end before the ones here start.
+  await s.addTerm(y, 1, `${y}-02-01`, `${y}-04-30`);
+  s.all("Term"); const one = s.term, set = (name: string, amount: number) => s.all("FeeItem").find((f) => f.name === name && f.amount === amount)!;
+  const add = (name: string, amount: number, level: string | null, kind: Frequency, newOnly = false) =>
+    s.addFee(newId(), s.term.id, name, amount, level ? [classOf(s, level).id] : [], null, kind, newOnly);
+  const move = (p: Student, level: string) => s.saveStudent({ ...s.get("Student", p.id)!, classId: classOf(s, level).id }, true);
+  const old = await s.saveStudent(draft(s, "Okello", "P1"), true);
+  await add("Tuition", 300_000, null, "TERM"); await add("Development", 50_000, null, "YEAR"); await add("Trip", 20_000, null, "EXTRA");
+  await add("Uniform", 80_000, "P1", "ONCE"); await add("Uniform", 90_000, "P2", "ONCE");
+  assert.equal(due(old), 450_000);
+  assert.equal(set("Uniform", 80_000).termId, ""); // where app 1.3.0 does not look
+
+  await s.addTerm(y, 2, `${y}-05-20`, `${y}-08-20`);
+  const two = s.term;
+  await add("Sports day", 5_000, null, "EXTRA");
+  await s.copyFees(one, two);
+  await refuses(s.copyFees(one, two), /already has fees/);
+  assert.equal(due(old), 755_000);
+  const late = await s.saveStudent(draft(s, "Mukasa", "P1"), true);
+  assert.equal(due(late), 435_000);
+  await s.settleFees();
+  await s.changeFee(set("Uniform", 80_000), "School uniform", 85_000);
+  assert.ok(set("School uniform", 90_000));
+  await s.changeFee(set("Development", 50_000), "Development", 60_000);
+  assert.deepEqual([due(old), due(late)], [765_000, 450_000]);
+
+  await s.addTerm(y + 1, 1, `${y + 1}-02-01`, `${y + 1}-04-30`);
+  await move(old, "P2"); await move(late, "P2");
+  assert.deepEqual([due(old), due(late)], [765_000, 450_000]);
+  await s.copyFees(two, s.term);
+  assert.deepEqual([due(old), due(late)], [1_125_000, 810_000]);
+  const p2 = await s.saveStudent(draft(s, "Auma", "P2"), true);
+  await s.settleFees();
+  assert.equal(due(p2), 450_000);
+  await refuses(s.changeFee(set("School uniform", 90_000), "School uniform", 90_000, "TERM"), /only be changed in the term/);
+  await s.removeFee(set("School uniform", 90_000));
+  assert.deepEqual([due(old), due(late), due(p2)], [1_125_000, 810_000, 360_000]);
+  assert.equal(await s.settleFees(), 0);
+  const o = await again();
+  assert.deepEqual([o.feesToSettle, due(old, o)], ["", 1_125_000]);
+
+  // New pupils only: joined since the last term ended. The rule itself, as pupils cannot join in the future.
+  const rule = (joined: string, terms: Term[], since: Term) => unbilled(s.term, terms, [{ ...set("Tuition", 300_000), id: "n", termId: "", sinceTermId: since.id, frequency: "ONCE", newOnly: true }],
+    [{ ...old, admittedOn: joined }], [], s.today(), "", 1).length;
+  assert.deepEqual([`${y}-04-30`, `${y}-05-01`, `${y}-12-01`].map((d) => rule(d, s.terms, two)), [0, 1, 1]);
+  assert.deepEqual([`${y + 1}-01-31`, `${y + 1}-02-01`].map((d) => rule(d, [s.term], s.term)), [0, 1]);
+  await refuses(s.saveStudent({ ...s.get("Student", old.id)!, admittedOn: `${y}-01-01` }, true), /date admitted/);
+});
+
+test("a fee from before kinds can be made once-only for new pupils", async () => {
+  const { s } = await office(), p = await s.saveStudent(draft(s, "Okello"), true);
+  await s.addFee(newId(), s.term.id, "Uniform", 80_000, [], null);
+  assert.equal(s.balances().get(p.id), 80_000);
+  await s.saveStudent({ ...s.get("Student", p.id)!, admittedOn: "2025-02-01" }, true);
+  await s.changeFee(s.all("FeeItem")[0], "Uniform", 80_000, "ONCE", true);
+  assert.equal(s.balances().get(p.id), 0);
 });
 
 test("a teacher sees and marks only their own", async () => {

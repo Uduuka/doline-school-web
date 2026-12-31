@@ -77,6 +77,7 @@ function PupilForm({ old }: { old?: Student }) {
               options={[...(d.classId ? [] : [["", "Choose a class"] as [string, string]]), ...store.classes.map((c): [string, string] => [c.id, classLabel(c)])]} />
             <Pick label="Day or boarding" value={d.residence} change={(v) => set("residence")(v as Residence)} options={optionsOf(RESIDENCE)} />
             <Field label="Admission number" value={d.admissionNo} change={set("admissionNo")} /><Field label="LIN (optional)" value={d.lin} change={set("lin")} />
+            <Field label="Date admitted" kind="date" max={store.today()} value={d.admittedOn} change={set("admittedOn")} />
             {old && <Pick label="Status" value={d.status} change={(v) => set("status")(v as StudentStatus)} options={optionsOf(STATUS)} />}
           </Two>
         </Section>
